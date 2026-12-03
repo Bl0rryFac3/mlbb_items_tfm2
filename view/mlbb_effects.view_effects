@@ -31,6 +31,94 @@
       "tag": "return",
       "z": 1,
       "is_follow": true
+    },
+    {
+      "type": "Animation",
+      "name": "mlbb_sky_piercer_execute",
+      "anim": "asset/mlbb_items/effects/mlbb_sky_piercer_execute",
+      "tag": "play",
+      "z": 1,
+      "is_follow": false
+    },
+    {
+      "type": "Animation",
+      "name": "mlbb_lightning_truncheon_strike",
+      "anim": "asset/mlbb_items/effects/mlbb_lightning_truncheon_strike",
+      "tag": "play",
+      "z": 1,
+      "is_follow": true
+    },
+    {
+      "type": "Animation",
+      "name": "mlbb_thunder_belt_impact",
+      "anim": "asset/mlbb_items/effects/mlbb_thunder_belt_impact",
+      "tag": "play",
+      "z": -1,
+      "is_follow": false
+    },
+    {
+      "type": "Animation",
+      "name": "mlbb_blood_wings_formation",
+      "anim": "asset/mlbb_items/effects/mlbb_blood_wings_formation",
+      "tag": "play",
+      "z": 1,
+      "is_follow": true
+    },
+    {
+      "type": "Animation",
+      "name": "mlbb_wishing_lantern_burst",
+      "anim": "asset/mlbb_items/effects/mlbb_wishing_lantern_burst",
+      "tag": "play",
+      "z": 1,
+      "is_follow": true
+    },
+    {
+      "type": "Animation",
+      "name": "mlbb_windtalker_typhoon",
+      "anim": "asset/mlbb_items/effects/mlbb_windtalker_typhoon",
+      "tag": "play",
+      "z": 1,
+      "is_follow": true
+    },
+    {
+      "type": "Animation",
+      "name": "mlbb_flask_blessing",
+      "anim": "asset/mlbb_items/effects/mlbb_flask_blessing",
+      "tag": "play",
+      "z": 1,
+      "is_follow": true
+    },
+    {
+      "type": "Animation",
+      "name": "mlbb_queens_wings_activate",
+      "anim": "asset/mlbb_items/effects/mlbb_queens_wings_activate",
+      "tag": "play",
+      "z": -1,
+      "is_follow": true
+    },
+    {
+      "type": "Animation",
+      "name": "mlbb_lifeline_formation",
+      "anim": "asset/mlbb_items/effects/mlbb_lifeline_formation",
+      "tag": "play",
+      "z": 1,
+      "is_follow": true
+    },
+    {
+      "type": "Animation",
+      "name": "mlbb_arcane_weapon_hit",
+      "anim": "asset/mlbb_items/effects/mlbb_arcane_weapon_hit",
+      "tag": "play",
+      "z": 1,
+      "is_follow": true
+    },
+    {
+      "type": "Animation",
+      "name": "mlbb_twilight_guard",
+      "anim": "asset/mlbb_items/effects/mlbb_twilight_guard",
+      "tag": "play",
+      "z": 1,
+      "is_follow": true
     }
   ],
   "view_buffs": [
@@ -39,6 +127,41 @@
       "name": "mlbb_wind_of_nature_wind_chant",
       "anim": "asset/mlbb_items/effects/mlbb_wind_chant",
       "tag": "wind",
+      "z": 1
+    },
+    {
+      "type": "Animated",
+      "name": "mlbb_immortality_ready",
+      "anim": "asset/mlbb_items/effects/mlbb_immortality_ready",
+      "tag": "play",
+      "z": 1
+    },
+    {
+      "type": "Animated",
+      "name": "mlbb_cursed_helmet_burning_soul_view",
+      "anim": "asset/mlbb_items/effects/mlbb_burning_soul",
+      "tag": "play",
+      "z": -1
+    },
+    {
+      "type": "Animated",
+      "name": "mlbb_molten_essence_burning_soul_view",
+      "anim": "asset/mlbb_items/effects/mlbb_burning_soul",
+      "tag": "play",
+      "z": -1
+    },
+    {
+      "type": "Animated",
+      "name": "mlbb_ice_queen_wand_slow",
+      "anim": "asset/mlbb_items/effects/mlbb_ice_queen_wand_slow",
+      "tag": "play",
+      "z": 1
+    },
+    {
+      "type": "Animated",
+      "name": "mlbb_glowing_wand_scorch",
+      "anim": "asset/mlbb_items/effects/mlbb_glowing_wand_scorch",
+      "tag": "play",
       "z": 1
     }
   ]

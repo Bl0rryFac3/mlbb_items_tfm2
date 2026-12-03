@@ -11,6 +11,8 @@ struct State {
     cd: [usize; 4],
     targetable: bool,
     buffs: Vec<BuffV1>,
+    removed_buffs: Vec<(usize, String)>,
+    view_effects: Vec<(String, usize, usize)>,
     banishes: Vec<usize>,
     banish_visuals: Vec<(String, String)>,
     typed: Vec<(usize, usize, u32)>,
@@ -20,12 +22,17 @@ struct State {
     reject_banish: bool,
     reject_hp: bool,
     reject_shield: bool,
+    sim_kind: u32,
 }
 unsafe fn state<'a>(p: *const c_void) -> &'a mut State {
     &mut *(p as *mut State)
 }
 unsafe extern "C" fn tick(p: *const c_void) -> usize {
     state(p).tick
+}
+unsafe extern "C" fn sim_origin(p: *const c_void, out: *mut SimOriginV1) -> bool {
+    *out = SimOriginV1 { kind: state(p).sim_kind, ..SimOriginV1::default() };
+    true
 }
 unsafe extern "C" fn valid(_p: *const c_void, h: EntityHandleV1) -> bool {
     h.id().is_some_and(|i| i < 4)
@@ -79,6 +86,30 @@ unsafe extern "C" fn cd(
 }
 unsafe extern "C" fn buff(p: *mut c_void, _target: usize, b: *const BuffV1) {
     state(p).buffs.push(*b)
+}
+unsafe extern "C" fn remove_buff(
+    p: *mut c_void,
+    target: EntityHandleV1,
+    name: *const u8,
+    len: usize,
+) -> usize {
+    let name = String::from_utf8_lossy(std::slice::from_raw_parts(name, len));
+    state(p).removed_buffs.push((target.id().unwrap(), name.into_owned()));
+    1
+}
+unsafe extern "C" fn view_effect(
+    p: *mut c_void,
+    name: *const u8,
+    len: usize,
+    caster: usize,
+    target: *const InputTargetV1,
+    _range: u64,
+    _radius: u64,
+    _time: u64,
+) -> bool {
+    let name = String::from_utf8_lossy(std::slice::from_raw_parts(name, len));
+    state(p).view_effects.push((name.into_owned(), caster, (*target).target_id));
+    true
 }
 unsafe extern "C" fn banish(
     p: *mut c_void,
@@ -189,6 +220,7 @@ impl Host {
         let mut v: SimVtableV1 = unsafe { std::mem::zeroed() };
         v.size = size_of::<SimVtableV1>();
         v.tick = Some(tick);
+        v.sim_origin = Some(sim_origin);
         v.player_count = Some(count);
         v.player_at = Some(player_at);
         v.player_item_count = Some(item_count);
@@ -207,6 +239,8 @@ impl Host {
         v.entity_level = Some(level);
         v.player_cooldowns = Some(cd);
         v.add_buff = Some(buff);
+        v.entity_remove_buff = Some(remove_buff);
+        v.play_view_effect = Some(view_effect);
         v.entity_banish = Some(banish);
         v.entity_set_hp = Some(set_hp);
         v.deal_damage_typed = Some(typed);
@@ -232,6 +266,102 @@ impl Host {
         let mut sim = unsafe { StableSim::from_raw(&mut raw).unwrap() };
         f(&mut sim);
     }
+}
+#[test]
+fn immortality_ready_aura_clears_on_handoff_and_rearms_after_cooldown() {
+    let mut host = Host::new();
+    host.state.inventory = vec!["immortality".into()];
+    let mut item = make("immortality", false, None);
+    let name = visuals::IMMORTALITY_READY;
+    host.run(|sim| item.update_immortality(sim, 0, false));
+    assert!(host.state.buffs.is_empty());
+    host.run(|sim| item.update_immortality(sim, 0, true));
+    assert_eq!(host.state.buffs.last().unwrap().name(), name);
+    host.state.removed_buffs.clear();
+    host.state.tick = 1;
+    host.run(|sim| {
+        rules::note_immortal_hit(crate::heal_shield_power::game_of(sim), 0, 1, 1, 1000, 1001);
+        item.update_immortality(sim, 0, true);
+    });
+    assert!(host.state.removed_buffs.contains(&(0, name.into())));
+    assert_eq!(host.state.banish_visuals, vec![("mlbb_immortality_hold".into(), "mlbb_immortality_return".into())]);
+    host.state.buffs.clear();
+    host.state.tick = item.ready - 1;
+    host.run(|sim| {
+        rules::set_immortal_recovery(sim, 0, None);
+        item.update_immortality(sim, 0, true);
+    });
+    assert!(host.state.buffs.is_empty());
+    host.state.tick += 1;
+    host.run(|sim| item.update_immortality(sim, 0, true));
+    assert_eq!(host.state.buffs.last().unwrap().name(), name);
+}
+
+#[test]
+fn sky_piercer_visual_fires_only_when_threshold_executes_a_living_enemy() {
+    let mut host = Host::new();
+    let mut item = make("sky_piercer", false, None);
+    host.state.hp = [1000, 90, 30, 0];
+    item.executions.extend([(1, 40), (2, 40), (3, 40)]);
+    host.run(|sim| item.update(sim, 0, 0));
+    assert_eq!(host.state.hp, [1000, 90, 0, 0]);
+    assert_eq!(host.state.view_effects, vec![("mlbb_sky_piercer_execute".into(), 0, 2)]);
+    host.state.sim_kind = SimOriginKindV1::ServerPresim.code();
+    host.state.view_effects.clear();
+    host.state.hp[2] = 30;
+    item.executions.push((2, 40));
+    host.run(|sim| item.update(sim, 0, 0));
+    assert_eq!(host.state.hp[2], 0);
+    assert!(host.state.view_effects.is_empty());
+}
+
+#[test]
+fn ice_queen_wand_uses_the_existing_slow_as_its_visual_marker() {
+    let mut host = Host::new();
+    let mut wand = make("ice_queen_wand", false, None);
+    let mut damage = 100;
+    host.run(|sim| wand.on_attack(sim, 0, 1, &mut damage, DamageTypeV1::Ap, AttackTypeV1::Skill, false));
+    let marker = host.state.buffs.iter().find(|buff| buff.name() == "mlbb_ice_queen_wand_slow").unwrap();
+    assert_eq!(marker.move_speed_mult, -10);
+    assert_eq!(marker.duration_tick, ticks(2.));
+    assert!(host.state.view_effects.is_empty());
+}
+
+#[test]
+fn delayed_item_visual_waits_for_landing_and_drops_dead_targets() {
+    let mut host = Host::new();
+    let mut queue = ProcQueue::new();
+    let name = "mlbb_wishing_lantern_burst";
+    host.run(|sim| {
+        queue.push_magic(sim, 1, 20);
+        queue.push_magic(sim, 2, 20);
+    });
+    assert!(host.state.view_effects.is_empty());
+    host.state.hp[1] = 0;
+    for _ in 0..=crate::PROC_STAGGER_MAX_TICKS + crate::PROC_STAGGER_STEP_TICKS {
+        host.state.tick += 1;
+        host.run(|sim| queue.update(sim, 0, Some(name)));
+    }
+    assert_eq!(host.state.view_effects, vec![(name.into(), 0, 2)]);
+    assert_eq!(host.state.hp[2], 980);
+}
+
+#[test]
+fn wisps_follow_the_active_burning_soul_item_and_stop_on_death() {
+    let mut host = Host::new();
+    host.state.inventory = vec!["cursed_helmet".into(), "molten_essence".into()];
+    let mut helmet = make("cursed_helmet", false, None);
+    let mut essence = make("molten_essence", false, None);
+    host.run(|sim| {
+        helmet.update(sim, 0, 0);
+        essence.update(sim, 0, 0);
+    });
+    assert!(host.state.buffs.iter().any(|buff| buff.name() == visuals::CURSED_WISPS));
+    assert!(!host.state.buffs.iter().any(|buff| buff.name() == visuals::MOLTEN_WISPS));
+    host.state.removed_buffs.clear();
+    host.state.hp[0] = 0;
+    host.run(|sim| helmet.on_dead(sim, 0));
+    assert!(host.state.removed_buffs.contains(&(0, visuals::CURSED_WISPS.into())));
 }
 #[test]
 fn demon_hunter_applies_current_health_bonus_without_item_proc_recursion() {

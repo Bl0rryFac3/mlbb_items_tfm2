@@ -90,6 +90,7 @@ pub(super) fn update(ctx: &mut StableSim<'_>, entity: usize, capacity: usize) {
             current = blood_shield(game, entity, false).unwrap_or(0);
             if current > 0 {
                 GUARDS.with(|g| g.borrow_mut().entry(scope).or_default().granted(current));
+                crate::mlbb_vfx::play(ctx, "mlbb_blood_wings_formation", entity, entity);
             }
         }
     }

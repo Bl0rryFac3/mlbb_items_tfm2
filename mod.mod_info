@@ -4,9 +4,9 @@
   "mod_id": "mlbb_items",
   "mod_type": "native",
   "contains_code": true,
-  "version": "1.5.0",
-  "description": "MLBB equipment, six item slots, Smart Builds, and violet Mythical upgrades for TFM2 0.7.4.",
-  "last_updated": "2026-11-25",
+  "version": "1.6.0-rc.1",
+  "description": "MLBB Items VFX playtest for Teamfight Manager 2 0.7.4.",
+  "last_updated": "2026-12-03",
   "dependencies": [
     {
       "mod_id": "base",

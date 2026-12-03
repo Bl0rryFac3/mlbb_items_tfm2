@@ -184,7 +184,7 @@ impl ProcQueue {
     }
 
     // Lands the procs whose delay has run out. Call once per `update`.
-    pub(crate) fn update(&mut self, ctx: &mut StableSim<'_>, player: usize) {
+    pub(crate) fn update(&mut self, ctx: &mut StableSim<'_>, player: usize, impact: Option<&str>) {
         if self.pending.is_empty() {
             return;
         }
@@ -209,6 +209,7 @@ impl ProcQueue {
             false
         });
 
+        let mut shown_targets = Vec::new();
         for hit in landed {
             // Still worth re-testing: an earlier proc in this same batch can
             // have killed a target that a later one also points at.
@@ -218,6 +219,12 @@ impl ProcQueue {
                     + ((hp as f64 * hit.current_hp_physical / 100.).round() as usize).min(hit.cap);
                 let magic = hit.magic
                     + ((hp as f64 * hit.current_hp_magic / 100.).round() as usize).min(hit.cap);
+                if let Some(effect) = impact {
+                    if (physical != 0 || magic != 0) && !shown_targets.contains(&hit.target) {
+                        crate::mlbb_vfx::play(ctx, effect, caster, hit.target);
+                        shown_targets.push(hit.target);
+                    }
+                }
                 ctx.deal_damage(caster, hit.target, physical, magic, AttackTypeV1::Item);
             }
         }

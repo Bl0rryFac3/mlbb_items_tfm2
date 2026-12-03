@@ -1,6 +1,7 @@
 //! MLBB equipment on the stable simulation API. Native build hooks remain upstream.
 //! TFM2 has no mana pool or manual item button: all substitutions are documented.
 use crate::{refresh_buff, ticks, ProcQueue};
+use crate::mlbb_vfx as visuals;
 use crate::passive_presets::{self, Preset};
 use mod_api_stable::*;
 use serde::Deserialize;
@@ -83,6 +84,7 @@ pub struct MlbbItem {
     last_skills: (usize, usize),
     revive_at: usize,
     last_tick: usize,
+    next_aura_refresh: usize,
     combo: TimedStack,
     target_stacks: BTreeMap<usize, TimedStack>,
     accumulators: BTreeMap<usize, usize>,
@@ -186,6 +188,7 @@ pub fn make(key: &str, upgraded: bool, config: Option<&crate::config::ItemConfig
         last_skills: (0, 0),
         revive_at: 0,
         last_tick: 0,
+        next_aura_refresh: 0,
         combo: TimedStack::default(),
         target_stacks: BTreeMap::new(),
         accumulators: BTreeMap::new(),
@@ -244,6 +247,7 @@ impl MlbbItem {
     fn update_immortality(&mut self, ctx: &mut StableSim<'_>, id: usize, available: bool) {
         let now = ctx.tick();
         if let Some(mut recovery) = rules::immortal_recovery(ctx, id) {
+            visuals::keep_aura(ctx, id, visuals::IMMORTALITY_READY, false, &mut self.next_aura_refresh);
             if now < recovery.due {
                 return;
             }
@@ -273,13 +277,16 @@ impl MlbbItem {
             return;
         }
         if !available || now < self.ready {
+            visuals::keep_aura(ctx, id, visuals::IMMORTALITY_READY, false, &mut self.next_aura_refresh);
             return;
         }
         if !rules::take_immortal_hit(ctx, id) {
             rules::note_protection(ctx, id, "immortality", now + 2);
+            visuals::keep_aura(ctx, id, visuals::IMMORTALITY_READY, true, &mut self.next_aura_refresh);
             return;
         }
 
+        visuals::keep_aura(ctx, id, visuals::IMMORTALITY_READY, false, &mut self.next_aura_refresh);
         self.start_cooldown(ctx, id, self.tune("cooldown", 210.));
         let duration = self.tune("recovery_time", 2.5);
         let banished = ctx.entity_banish(
@@ -578,6 +585,7 @@ impl StableItem for MlbbItem {
         self.last_ult = 0;
         self.last_skills = (0, 0);
         self.last_tick = ctx.tick();
+        self.next_aura_refresh = 0;
         if self.spec.key == "thunder_belt" && matches!(passive_presets::equipped("thunder_belt"), Preset::Thunder { .. }) {
             if let Some((_, a, b, u)) = ctx.get_player(player).and_then(|p| p.cooldowns()) {
                 self.last_skills = (a, b);
@@ -837,8 +845,9 @@ impl StableItem for MlbbItem {
                     && dt == DamageTypeV1::Ap
                     && at != AttackTypeV1::Item
                 {
-                    self.burns
-                        .insert(target, (now + ticks(self.tune("burn_time", 3.)), now + ticks(1.)));
+                    let duration = ticks(self.tune("burn_time", 3.));
+                    self.burns.insert(target, (now + duration, now + ticks(1.)));
+                    visuals::timed_marker(ctx, target, visuals::SCORCH_EMBERS, duration);
                 }
             }
             "war_axe" => {
@@ -1014,6 +1023,7 @@ impl StableItem for MlbbItem {
                         let slow = (f64::from(slow) + bonus_hp * slow_scale / 100.)
                             .min(f64::from(max_slow)).round() as i32;
                         self.true_hits.push((target, amount));
+                        visuals::play(ctx, "mlbb_thunder_belt_impact", caster, target);
                         self.slow(ctx, target, slow, duration);
                         for nearby in Self::targets(ctx, caster, target, crate::sized_range(ctx, target, 40)) {
                             if nearby != target {
@@ -1024,6 +1034,7 @@ impl StableItem for MlbbItem {
                     }
                 } else {
                     self.start_cooldown(ctx, caster, self.tune("cooldown", 4.));
+                    visuals::play(ctx, "mlbb_thunder_belt_impact", caster, target);
                     fixed = self.power(self.tune("base_damage", 18.) + (cs.defence + cs.magic_resistance) as f64 * self.tune("resist_ratio", 35.) / 100.);
                     self.slow(ctx, target, self.tune("slow", 90.) as i32, self.tune("slow_time", 0.3));
                     if champ {
@@ -1169,7 +1180,10 @@ impl StableItem for MlbbItem {
                     && rules::claim_cooldown(ctx, entity, "lifeline", ticks(self.tune("cooldown", 60.))) =>
             {
                 self.start_cooldown(ctx, entity, self.tune("cooldown", 60.));
-                rules::shield(ctx, entity, self.power(level as f64 * self.tune("shield_per_level", 21.)), ticks(self.tune("shield_time", 3.)));
+                let shield = self.power(level as f64 * self.tune("shield_per_level", 21.));
+                if rules::shield(ctx, entity, shield, ticks(self.tune("shield_time", 3.))) {
+                    visuals::play(ctx, "mlbb_lifeline_formation", entity, entity);
+                }
                 self.buff(
                     ctx,
                     entity,
@@ -1186,7 +1200,10 @@ impl StableItem for MlbbItem {
                     && rules::claim_cooldown(ctx, entity, "lifeline", ticks(self.tune("cooldown", 60.))) =>
             {
                 self.start_cooldown(ctx, entity, self.tune("cooldown", 60.));
-                rules::shield(ctx, entity, self.power(level as f64 * self.tune("shield_per_level", 42.)), ticks(self.tune("shield_time", 3.)));
+                let shield = self.power(level as f64 * self.tune("shield_per_level", 42.));
+                if rules::shield(ctx, entity, shield, ticks(self.tune("shield_time", 3.))) {
+                    visuals::play(ctx, "mlbb_lifeline_formation", entity, entity);
+                }
                 self.buff(
                     ctx,
                     entity,
@@ -1200,6 +1217,7 @@ impl StableItem for MlbbItem {
             }
             "queens_wings" => {
                 self.start_cooldown(ctx, entity, self.tune("cooldown", 60.));
+                visuals::play(ctx, "mlbb_queens_wings_activate", entity, entity);
                 self.buff(
                     ctx,
                     entity,
@@ -1237,6 +1255,7 @@ impl StableItem for MlbbItem {
             "twilight_armor" if passive_presets::equipped("twilight_armor") == Preset::Default => {
                 self.start_cooldown(ctx, entity, self.tune("cooldown", 60.));
                 ctx.heal(entity, entity, max * self.tune("low_hp_heal", 20.) as usize / 100);
+                visuals::play(ctx, "mlbb_twilight_guard", entity, entity);
             }
             _ => {}
         }
@@ -1327,7 +1346,10 @@ impl StableItem for MlbbItem {
                     continue;
                 }
                 self.flask_cooldowns.insert(target, now + ticks(self.tune("cooldown", 60.)));
-                rules::shield(ctx, target, self.power(cast_level as f64 * self.tune("shield_per_level", 35.)), ticks(self.tune("shield_time", 3.)));
+                let shield = self.power(cast_level as f64 * self.tune("shield_per_level", 35.));
+                if rules::shield(ctx, target, shield, ticks(self.tune("shield_time", 3.))) {
+                    visuals::play(ctx, "mlbb_flask_blessing", id, target);
+                }
                 for slot in [SkillSlotV1::Skill, SkillSlotV1::Skill2] {
                     ctx.entity_reduce_cooldown(id, slot, ticks(self.tune("skill_reduction", 2.)));
                 }
@@ -1362,9 +1384,18 @@ impl StableItem for MlbbItem {
                 self.recoveries.push((now + ticks(interval), 6, amount, ticks(interval)));
             }
         }
-        self.procs.update(ctx, player);
+        let delayed_impact = match self.spec.key.as_str() {
+            "lightning_truncheon" => Some("mlbb_lightning_truncheon_strike"),
+            "windtalker" | "legacy_windtalker" => Some("mlbb_windtalker_typhoon"),
+            "wishing_lantern" => Some("mlbb_wishing_lantern_burst"),
+            _ => None,
+        };
+        self.procs.update(ctx, player, delayed_impact);
         for (target, amount) in std::mem::take(&mut self.true_hits) {
             if ctx.get_entity(target).is_some_and(|e| e.is_alive()) {
+                if matches!(self.spec.key.as_str(), "endless_battle" | "starlium_scythe" | "calamity_reaper") {
+                    visuals::play(ctx, "mlbb_arcane_weapon_hit", id, target);
+                }
                 ctx.deal_damage_typed(id, target, amount, DamageTypeV1::Fixed, AttackTypeV1::Item);
             }
         }
@@ -1375,6 +1406,7 @@ impl StableItem for MlbbItem {
                 .map(|e| e.hp())
             {
                 if h > 0 && h <= m * threshold / 1000 {
+                    visuals::play(ctx, "mlbb_sky_piercer_execute", id, target);
                     ctx.deal_damage_typed(id, target, h, DamageTypeV1::Fixed, AttackTypeV1::Item);
                 }
             }
@@ -1612,7 +1644,16 @@ impl StableItem for MlbbItem {
             } else {
                 "fortress"
             };
-            if !rules::active(ctx, id, &self.key(), family) {
+            let active = rules::active(ctx, id, &self.key(), family);
+            let aura = match self.spec.key.as_str() {
+                "cursed_helmet" => Some(visuals::CURSED_WISPS),
+                "molten_essence" => Some(visuals::MOLTEN_WISPS),
+                _ => None,
+            };
+            if let Some(name) = aura {
+                visuals::keep_aura(ctx, id, name, hp > 0 && active, &mut self.next_aura_refresh);
+            }
+            if !active {
                 return;
             }
             let targets = Self::targets(
@@ -1762,6 +1803,15 @@ impl StableItem for MlbbItem {
                 return;
             }
             rules::clear_transient(ctx, id);
+            let aura = match self.spec.key.as_str() {
+                "immortality" => Some(visuals::IMMORTALITY_READY),
+                "cursed_helmet" => Some(visuals::CURSED_WISPS),
+                "molten_essence" => Some(visuals::MOLTEN_WISPS),
+                _ => None,
+            };
+            if let Some(name) = aura {
+                visuals::keep_aura(ctx, id, name, false, &mut self.next_aura_refresh);
+            }
             if self.spec.key == "sky_piercer" {
                 self.permanent = self.permanent * (100 - self.tune("death_loss", 30.) as usize) / 100;
                 rules::keep_item_memory(ctx, id, &self.spec.key, self.permanent, 0);
