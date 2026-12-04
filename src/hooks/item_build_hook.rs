@@ -37,7 +37,7 @@ impl StableItemBuildHook for ConfiguredBuilds {
         };
         // Hiding a catalog card does not remove the engine's learned score.
         // Stock/retired entries must lose even when base_score is positive.
-        if !crate::mlbb::active_key(key) {
+        if !crate::mlbb::active_key(key) || !crate::jungle_mode::current().allows(key) {
             return StableDraftDecision::Replace(-1_000_000.0);
         }
         // Nudge by the item's balance patches, so how often it is built follows
@@ -149,7 +149,9 @@ impl ConfiguredBuilds {
 const SELECTABLE_FINAL_TIER: usize = 4;
 
 fn is_selectable_final(ctx: &StableItemBuildContext<'_>, index: usize) -> bool {
-    ctx.item_key(index).is_some_and(crate::mlbb::is_final_key)
+    ctx.item_key(index).is_some_and(|key| {
+        crate::mlbb::is_final_key(key) && crate::jungle_mode::current().allows(key)
+    })
 }
 
 fn champion_role(ctx: &StableItemBuildContext<'_>) -> build_config::Role {
@@ -246,7 +248,7 @@ fn enforce_smart_build(
 ) {
     let gear=crate::first_slot_rules::apply(gear,champion_role(ctx));
     // Only this path sees the enemy lineup, which picks a tank's boots.
-    let boots = (build_config::smart_boots_enabled() || crate::role_gear::wants_roam_boots(champion_role(ctx),gear)).then(|| {
+    let boots = (build_config::smart_boots_enabled() || crate::role_gear::wants_roam_boots(champion_role(ctx),gear) || crate::jungle_order::wants_boots(champion_role(ctx), gear)).then(|| {
         let enemies = ctx.enemy_champions();
         let boots = smart_builds::boots_for(ctx.champion_key(), champion_role(ctx), &enemies);
         build_config::remember_rule_boots(ctx.champion_key(), boots);

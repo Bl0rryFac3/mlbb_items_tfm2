@@ -44,6 +44,7 @@ impl Roam {
 #[serde(default)]
 pub(crate) struct Choice {
     pub jungle: Jungle,
+    pub retribution: Retribution,
     pub jungle_first: bool,
     pub roam: Roam,
     pub boots_first: bool,
@@ -53,6 +54,7 @@ impl Default for Choice {
     fn default() -> Self {
         Self {
             jungle: Jungle::Auto,
+            retribution: Retribution::Auto,
             jungle_first: false,
             roam: Roam::Auto,
             boots_first: false,
@@ -91,6 +93,56 @@ impl Jungle {
         }
     }
 }
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum Retribution {
+    #[default]
+    Auto,
+    Ice,
+    Flame,
+    Bloody,
+    None,
+}
+
+impl Retribution {
+    pub(crate) fn next(self) -> Self {
+        match self {
+            Self::Auto => Self::Ice,
+            Self::Ice => Self::Flame,
+            Self::Flame => Self::Bloody,
+            Self::Bloody => Self::None,
+            Self::None => Self::Auto,
+        }
+    }
+
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            Self::Auto => "Auto",
+            Self::Ice => "Ice Retribution",
+            Self::Flame => "Flame Retribution",
+            Self::Bloody => "Bloody Retribution",
+            Self::None => "None",
+        }
+    }
+
+    pub(crate) fn resolve(self, champion: &str) -> Self {
+        if self != Self::Auto {
+            return self;
+        }
+        use crate::champion_traits::{Class, Scaling};
+        let traits = crate::champion_traits::traits(champion).unwrap_or_default();
+        if traits.tank {
+            Self::Bloody
+        } else if matches!(traits.class, Some(Class::Assassin | Class::Range)) {
+            Self::Ice
+        } else if traits.scaling.is_some_and(|scaling| scaling != Scaling::Hybrid) {
+            Self::Flame
+        } else {
+            Self::Ice
+        }
+    }
+}
+
 impl Choice {
     /// Shared routes cannot carry an owner's roaming selection.
     pub fn shared_default() -> Self {
@@ -102,6 +154,7 @@ impl Choice {
     pub fn disabled() -> Self {
         Self {
             jungle: Jungle::None,
+            retribution: Retribution::None,
             roam: Roam::None,
             ..Default::default()
         }
@@ -342,8 +395,10 @@ pub(crate) fn simulation_seed(sim: &StableSim<'_>) -> u64 {
     }
 }
 pub(crate) fn career_started() {
-    if let Ok(mut timeline) = ROAM_TIMELINE.lock() {
-        *timeline = None;
+    for history in [&ROAM_TIMELINE, &TRAINING_ROAM_TIMELINE] {
+        if let Ok(mut timeline) = history.lock() {
+            *timeline = None;
+        }
     }
     if let Ok(mut s) = SEATS.lock() {
         s.clear();
@@ -369,6 +424,7 @@ struct Carrier {
     dire_at: usize,
     conceal_at: usize,
     aid_cursor: usize,
+    retribution: crate::retribution::State,
 }
 #[derive(Clone, Copy)]
 struct Hit {
@@ -381,6 +437,8 @@ struct Hit {
 struct Game {
     seed: u64,
     tick: usize,
+    mode: crate::jungle_mode::Mode,
+    neutral_targets: HashSet<usize>,
     carriers: HashMap<usize, Carrier>,
     tokens: HashMap<usize, usize>,
     monsters: HashSet<usize>,
@@ -396,6 +454,11 @@ struct Game {
 thread_local! { static GAMES: RefCell<HashMap<usize,Game>> = RefCell::new(HashMap::new()); static PROC:Cell<bool> = const {Cell::new(false)}; }
 fn game_id(sim: &StableSim<'_>) -> usize {
     crate::heal_shield_power::game_of(sim)
+}
+pub(crate) fn match_mode(sim: &StableSim<'_>) -> crate::jungle_mode::Mode {
+    GAMES.with(|games| {
+        games.borrow().get(&game_id(sim)).map(|game| game.mode).unwrap_or_default()
+    })
 }
 fn interpolate(gold: usize, lo: usize, hi: usize, cfg: &Settings) -> usize {
     // Blessings work immediately on completed boots. Thriving only grows
@@ -417,10 +480,21 @@ fn boot(keys: &[String]) -> bool {
     })
 }
 pub(crate) fn start(sim: &StableSim<'_>) {
+    let seed = simulation_seed(sim);
+    let origin = sim.sim_origin().and_then(|origin| SimOriginKindV1::from_code(origin.kind));
+    let at_start = sim.tick() <= 1
+        && (crate::build_config::is_test_match(seed)
+            || matches!(origin, Some(SimOriginKindV1::ServerPresim | SimOriginKindV1::ClientMatchView
+                | SimOriginKindV1::ClientSpectate | SimOriginKindV1::Tool)));
     let mut game = Game {
-        seed: simulation_seed(sim),
+        seed,
+        mode: crate::jungle_mode::match_start(seed, at_start),
         ..Default::default()
     };
+    crate::retribution::trace(|| format!(
+        "match start seed={} origin={origin:?} tick={} training={} mode={:?}",
+        game.seed, sim.tick(), crate::build_config::is_test_match(seed), game.mode,
+    ));
     bind_carriers(sim, &mut game);
     prime(sim, &mut game);
     GAMES.with(|g| {
@@ -457,7 +531,15 @@ fn bind_carriers(sim: &StableSim<'_>, game: &mut Game) {
                 c.lane = p.lane().or_else(|| role_lane(s.role));
                 c.choice = s.choice;
                 c.choice.roam = resolved_roam(&s.champion, c.lane, s.choice.roam);
+                if game.mode == crate::jungle_mode::Mode::Retribution {
+                    c.retribution.blessing = s.choice.retribution.resolve(&s.champion);
+                }
                 c.bound = true;
+            } else if game.mode == crate::jungle_mode::Mode::Retribution
+                && c.lane == Some(LaneV1::Jungle)
+                && c.retribution.blessing == Retribution::Auto
+            {
+                c.retribution.blessing = Retribution::Auto.resolve(&name);
             }
         }
     }
@@ -584,12 +666,23 @@ pub(crate) fn tick(sim: &mut StableSim<'_>) {
     let Some(mut g) = GAMES.with(|a| a.borrow_mut().remove(&key)) else {
         return;
     };
-    if g.seed != simulation_seed(sim) {
+    let seed = simulation_seed(sim);
+    if seed != 0 && g.seed == 0 {
+        g.seed = seed;
+        if sim.tick() <= 1 && crate::build_config::is_test_match(seed) {
+            g.mode = crate::jungle_mode::match_start(seed, true);
+        } else {
+            g.mode = crate::jungle_mode::remember(seed, g.mode);
+        }
+    } else if seed != 0 && g.seed != seed {
         start(sim);
         return;
+    } else if sim.tick() <= 1 && crate::build_config::is_test_match(seed) {
+        g.mode = crate::jungle_mode::match_start(seed, true);
     }
     bind_carriers(sim, &mut g);
     let cfg = settings();
+    let modern = g.mode == crate::jungle_mode::Mode::Retribution;
     let now = sim.tick();
     g.tick = now;
     g.processed_tick = Some(now);
@@ -600,13 +693,23 @@ pub(crate) fn tick(sim: &mut StableSim<'_>) {
         let Some(p) = sim.get_player(c.player) else {
             continue;
         };
-        c.boots = boot(&p.item_keys());
+        let keys = p.item_keys();
+        c.boots = boot(&keys);
         let delta_assists = p.assists().saturating_sub(c.assists);
         let delta_kills = p.kills().saturating_sub(c.kills);
         c.assists = p.assists();
         c.kills = p.kills();
-        let keys = p.item_keys();
-        c.jungle_key = if p.lane().or(c.lane) == Some(LaneV1::Jungle) {
+        if modern && c.lane == Some(LaneV1::Jungle) {
+            let before = (c.retribution.equipped, c.retribution.completed, c.retribution.credits);
+            c.retribution.update(&keys, delta_kills + delta_assists);
+            if before != (c.retribution.equipped, c.retribution.completed, c.retribution.credits) {
+                crate::retribution::trace(|| format!(
+                    "seed={} player={} tick={now} gear={keys:?} blessing={} progress={}/5",
+                    g.seed, c.player, c.retribution.blessing.label(), c.retribution.credits,
+                ));
+            }
+        }
+        c.jungle_key = if !modern && p.lane().or(c.lane) == Some(LaneV1::Jungle) {
             crate::mlbb::rules::selected(&keys, "jungle").map(str::to_owned)
         } else {
             None
@@ -671,9 +774,25 @@ pub(crate) fn tick(sim: &mut StableSim<'_>) {
                 .min(cfg.full_power_gold);
         }
     }
+    let mut casts = Vec::new();
     let hits = std::mem::take(&mut g.hits);
     for hit in hits {
-        if hit.lethal && g.monsters.contains(&hit.target) && g.dead_monsters.insert(hit.target) {
+        if modern {
+            if hit.lethal && g.neutral_targets.contains(&hit.target)
+                && sim.get_entity(hit.target).is_none_or(|e| !e.is_alive())
+                && g.dead_monsters.insert(hit.target)
+            {
+                if let Some(c) = g.carriers.get_mut(&hit.source) {
+                    c.retribution.credit(1);
+                }
+            }
+            if let Some(c) = g.carriers.get(&hit.source).filter(|c| c.lane == Some(LaneV1::Jungle)) {
+                if let Some(candidate) = crate::retribution::candidate(sim, c.retribution, hit.source, hit.target) {
+                    casts.push((candidate.priority, c.player, candidate.target, candidate.caster));
+                }
+            }
+        }
+        if !modern && hit.lethal && g.monsters.contains(&hit.target) && g.dead_monsters.insert(hit.target) {
             if let Some(c) = g
                 .carriers
                 .get_mut(&hit.source)
@@ -905,6 +1024,34 @@ pub(crate) fn tick(sim: &mut StableSim<'_>) {
             true
         }
     });
+    if modern {
+        for &id in &ids {
+            let c = g.carriers.get_mut(&id).unwrap();
+            if let Some(drain) = c.retribution.drain.filter(|drain| now >= drain.next) {
+                c.retribution.drain = drain.tick(sim, id, c.retribution.equipped);
+            }
+        }
+        // Resolve across both teams, rechecking after every cast. Record a
+        // secure here because the drained match state is unavailable to the
+        // synchronous hit callback while dispatching.
+        casts.sort_unstable();
+        casts.dedup();
+        for (_, _, target, id) in casts {
+            let Some(c) = g.carriers.get_mut(&id) else { continue };
+            let Some(cast) = crate::retribution::candidate(sim, c.retribution, id, target) else { continue };
+            c.retribution.ready = crate::retribution::cooldown(now);
+            c.retribution.drain = crate::retribution::cast(sim, cast, c.retribution.blessing);
+            if cast.priority != crate::retribution::Priority::Hero
+                && sim.get_entity(target).is_none_or(|e| !e.is_alive())
+                && g.dead_monsters.insert(target)
+            {
+                c.retribution.credit(1);
+            }
+            crate::retribution::trace(|| {
+                format!("seed={} player={} tick={now} {} {:?} target={target} {}/5", g.seed, c.player, c.retribution.blessing.label(), cast.priority, c.retribution.credits)
+            });
+        }
+    }
     g.revealed.clear();
     publish_roam_status(sim, &g, cfg);
     prime(sim, &mut g);
@@ -914,6 +1061,7 @@ fn prime(sim: &StableSim<'_>, g: &mut Game) {
     let key = game_id(sim);
     g.tokens.clear();
     g.monsters.clear();
+    g.neutral_targets.clear();
     g.max_hp.clear();
     let ids: Vec<_> = g.carriers.keys().copied().collect();
     for i in 0..sim.entity_count() {
@@ -923,7 +1071,11 @@ fn prime(sim: &StableSim<'_>, g: &mut Game) {
         if e.is_alive() {
             g.dead_monsters.remove(&id);
         }
-        if !e.is_champion() && !e.is_minion() && !e.is_tower() {
+        if g.mode == crate::jungle_mode::Mode::Retribution {
+            if crate::retribution::neutral(e.kind()) {
+                g.neutral_targets.insert(id);
+            }
+        } else if !e.is_champion() && !e.is_minion() && !e.is_tower() {
             g.monsters.insert(id);
         }
     }
@@ -979,6 +1131,9 @@ pub(crate) fn apply_priorities(
     champion: Option<&str>,
     role: crate::build_config::Role,
 ) {
+    if crate::jungle_mode::current() == crate::jungle_mode::Mode::Retribution {
+        return;
+    }
     let choice=crate::first_slot_rules::apply(choice,role);
     if choice.jungle_first && !slots.iter().flatten().any(|k| is_jungle_key(k)) {
         if let (Some(empty), Some(champ)) = (slots.iter().position(Option::is_none), champion) {
@@ -1066,7 +1221,9 @@ pub(crate) fn extra_jungle_target(
     choice: Choice,
     spoken: &[String],
 ) -> Option<&'static str> {
-    if spoken.iter().any(|k| is_jungle_key(k)) {
+    if crate::jungle_mode::current() == crate::jungle_mode::Mode::Retribution
+        || spoken.iter().any(|k| is_jungle_key(k))
+    {
         return None;
     }
     jungle_target(champion, role, choice.jungle)
@@ -1149,11 +1306,31 @@ pub(crate) fn plan_role_gear(
     resolve: impl Fn(&str) -> Option<usize>,
     key: impl Fn(usize) -> Option<String>,
 ) {
-    plan_jungle(
-        champion, role, choice, build, pinned, reserved, &resolve, &key,
-    );
-    let boots = crate::build_config::rule_boots(champion)
-        .unwrap_or_else(|| crate::smart_builds::boots_for(champion, role, &[]).into());
+    let mode = crate::jungle_mode::current();
+    let choice = if mode.applies(role) { crate::first_slot_rules::apply(choice, role) } else { choice };
+    let boots = crate::jungle_order::finished_boots(champion, role);
+    if mode == crate::jungle_mode::Mode::Classic {
+        plan_jungle(champion, role, choice, build, pinned, reserved, &resolve, &key);
+    } else if mode.applies(role) && choice.retribution != Retribution::None {
+        // Pins already passed through jungle_order. This is also used by the
+        // shared AI route, where there are no pins to provide a boot target.
+        if reserved.iter().any(|&item| key(item).is_some_and(|name| is_completed_boot(&name))) {
+            return;
+        }
+        let old = build.iter().position(|&item| key(item).is_some_and(|name| is_completed_boot(&name)));
+        if let Some(at) = old.filter(|&at| pinned.get(at).copied() == Some(true)) {
+            if choice.jungle_first {
+                build[..=at].rotate_right(1);
+            }
+        } else if let Some(at) = (0..build.len()).find(|&at| pinned.get(at).copied() != Some(true)) {
+            if let Some(old) = old {
+                build[at..=old].rotate_right(1);
+            } else if let Some(boot) = resolve(&boots) {
+                build[at] = boot;
+            }
+        }
+        return;
+    }
     plan_roam_boots(role, choice, build, pinned, reserved, resolve(&boots), &key);
     // Global first-slot rules are final ordering constraints, after normal AI
     // boots placement. The effective pin row uses the same ordering.
@@ -1173,6 +1350,7 @@ pub(crate) fn plan_role_gear(
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct RoamStatus {
     pub roam: Roam,
+    pub retribution: Option<crate::retribution::Status>,
     pub progress_known: bool,
     pub boots: bool,
     pub boot_slots: Vec<(usize, String)>,
@@ -1185,6 +1363,9 @@ pub(crate) struct RoamStatus {
 }
 impl RoamStatus {
     pub fn display(&self, now: usize) -> (String, &'static str) {
+        if let Some(status) = self.retribution {
+            return status.display(now);
+        }
         if self.roam == Roam::None {
             return ("Roam: None\nOff".into(), "#aeb4c3ff");
         }
@@ -1279,15 +1460,22 @@ impl RoamTimeline {
     }
 }
 static ROAM_TIMELINE: Mutex<Option<RoamTimeline>> = Mutex::new(None);
+static TRAINING_ROAM_TIMELINE: Mutex<Option<RoamTimeline>> = Mutex::new(None);
 fn publish_roam_status(sim: &StableSim<'_>, g: &Game, cfg: &Settings) {
     if sim.tick() % 15 != 0 {
         return;
     }
     let origin = sim.sim_origin();
     let native = crate::tactics::rendered_game(game_id(sim));
-    if !visible_origin(origin.map(|o| o.kind), native) {
+    let history = if visible_origin(origin.map(|o| o.kind), native) {
+        &ROAM_TIMELINE
+    } else if crate::build_config::is_test_match(g.seed) {
+        // The composition test plays back recorded states without an identified
+        // client simulation. Keep its boot history apart from the live match.
+        &TRAINING_ROAM_TIMELINE
+    } else {
         return;
-    }
+    };
     crate::hook::build_status(
         "roaming/telemetry",
         format!(
@@ -1303,18 +1491,21 @@ fn publish_roam_status(sim: &StableSim<'_>, g: &Game, cfg: &Settings) {
         .filter_map(|c| {
             let p = sim.get_player(c.player)?;
             let lane = p.lane().or(c.lane)?.code() as usize;
+            let jungle_boots = g.mode == crate::jungle_mode::Mode::Retribution
+                && c.lane == Some(LaneV1::Jungle);
             Some((
                 c.team,
                 lane,
                 RoamStatus {
                     roam: c.choice.roam,
+                    retribution: jungle_boots.then(|| c.retribution.into()),
                     progress_known: true,
                     boots: c.boots,
                     boot_slots: p
                         .item_keys()
                         .into_iter()
                         .enumerate()
-                        .filter(|(_, k)| is_completed_boot(k))
+                        .filter(|(_, k)| is_completed_boot(k) || (jungle_boots && k == "boots"))
                         .collect(),
                     alive: p.champion().is_some_and(|e| e.is_alive()),
                     earned: c.earned,
@@ -1335,7 +1526,7 @@ fn publish_roam_status(sim: &StableSim<'_>, g: &Game, cfg: &Settings) {
             ))
         })
         .collect();
-    if let Ok(mut ledger) = ROAM_TIMELINE.lock() {
+    if let Ok(mut ledger) = history.lock() {
         ledger.get_or_insert_with(Default::default).record(
             g.seed,
             origin.map_or(0, |o| o.replay_id),
@@ -1351,10 +1542,16 @@ pub(crate) fn shown_roam_status(
     tick: Option<usize>,
 ) -> Option<RoamStatus> {
     let seed = seed?;
-    if let Some(status) =
-        tick.and_then(|t| ROAM_TIMELINE.lock().ok()?.as_ref()?.at(seed, side, lane, t))
-    {
-        return Some(status);
+    if let Some(tick) = tick {
+        for history in [&ROAM_TIMELINE, &TRAINING_ROAM_TIMELINE] {
+            if let Some(status) = history
+                .lock()
+                .ok()
+                .and_then(|timeline| timeline.as_ref()?.at(seed, side, lane, tick))
+            {
+                return Some(status);
+            }
+        }
     }
     let seats = SEATS.lock().ok()?;
     let mut matching = seats.iter().filter(|s| {
@@ -1368,6 +1565,7 @@ pub(crate) fn shown_roam_status(
     }
     Some(RoamStatus {
         roam: resolved_for_role(&seat.champion, seat.role, seat.choice.roam),
+        retribution: None,
         progress_known: false,
         boots: false,
         boot_slots: vec![],
@@ -1451,6 +1649,20 @@ pub(crate) fn roaming_first_row(
     ordered_first_row(champion,role,crate::first_slot_rules::apply(choice,role),raw)
 }
 fn ordered_first_row(champion:&str,role:crate::build_config::Role,choice:Choice,raw:&[Option<String>])->Vec<Option<String>> {
+    if crate::jungle_mode::current() == crate::jungle_mode::Mode::Retribution {
+        let planned = crate::jungle_order::plan(role, choice, raw, || {
+            crate::jungle_order::finished_boots(champion, role)
+        });
+        let slots: Vec<_> = planned.slots.into_iter().map(|slot| slot.key).collect();
+        if !wants_roam_boots(role, choice) {
+            return slots;
+        }
+        return order_classic_row(champion, role, choice, &slots);
+    }
+    order_classic_row(champion, role, choice, raw)
+}
+
+fn order_classic_row(champion:&str,role:crate::build_config::Role,choice:Choice,raw:&[Option<String>])->Vec<Option<String>> {
     let jungle=if choice.jungle_first { jungle_target(champion,role,choice.jungle) }else{None};
     if jungle.is_none() && (!choice.roam_first || !wants_roam_boots(role, choice)) {
         return raw.to_vec();

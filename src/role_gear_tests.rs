@@ -82,6 +82,15 @@ unsafe extern "C" fn is_champ(_: *const c_void, h: EntityHandleV1) -> bool {
 unsafe extern "C" fn no(_: *const c_void, _: EntityHandleV1) -> bool {
     false
 }
+unsafe extern "C" fn retribution_kind(_: *const c_void, h: EntityHandleV1) -> u32 {
+    if h.id() == Some(3) { EntityKindV1::Jungle.code() } else { EntityKindV1::Champion.code() }
+}
+
+unsafe extern "C" fn retribution_stats(_: *const c_void, _: EntityHandleV1, out: *mut StatV1) -> bool {
+    *out = StatV1 { attack: 80, magic_power: 100, ..StatV1::default() };
+    true
+}
+
 unsafe extern "C" fn entity_team(_: *const c_void, h: EntityHandleV1) -> usize {
     if h.id().unwrap() < 2 {
         0
@@ -804,6 +813,7 @@ fn boots_first_can_lead_a_jungler_without_losing_its_unpinned_jungle_item() {
 fn ui_status(roam: Roam, earned: usize) -> RoamStatus {
     RoamStatus {
         roam,
+        retribution: None,
         progress_known: true,
         boots: true,
         boot_slots: vec![],
@@ -1220,4 +1230,137 @@ fn role_gear_final_order_overrides_ai_boots_position_for_both_roles(){
  let choice=Choice{jungle:Jungle::None,roam:Roam::Favor,roam_first:true,..Default::default()};
  plan_role_gear("hero",Role::Support,choice,&mut roam,&[],&[],resolve,key);
  assert_eq!(roam[0],0);assert_eq!(roam.len(),4);
+}
+
+fn retribution_fixture(h: &mut Host, blessing: Retribution, credits: usize) {
+    h.v.entity_kind = Some(retribution_kind);
+    h.v.entity_is_targetable = Some(alive);
+    h.v.entity_stat = Some(retribution_stats);
+    GAMES.with(|games| {
+        let mut games = games.borrow_mut();
+        let game = games.get_mut(&h.s.game).unwrap();
+        game.mode = crate::jungle_mode::Mode::Retribution;
+        game.neutral_targets.insert(3);
+        game.tokens.insert(55, 0);
+        game.carriers.get_mut(&0).unwrap().retribution = crate::retribution::State {
+            blessing, credits, ..Default::default()
+        };
+    });
+}
+
+#[test]
+fn retribution_secures_a_camp_once_and_credits_only_the_winner() {
+    let mut h = Host::new();
+    h.s.inventory[0] = vec!["boots".into()];
+    h.s.inventory[2] = vec!["boots".into()];
+    h.s.lanes[2] = 1;
+    h.s.hp[3] = 45;
+    retribution_fixture(&mut h, Retribution::Ice, 0);
+    GAMES.with(|games| {
+        let mut games = games.borrow_mut();
+        let game = games.get_mut(&h.s.game).unwrap();
+        game.tokens.insert(56, 2);
+        game.carriers.get_mut(&2).unwrap().retribution.blessing = Retribution::Bloody;
+    });
+    landing(h.s.game, 3, Some(56), 1, 45, 0);
+    landing(h.s.game, 3, Some(55), 1, 45, 0);
+    h.run(super::tick);
+    assert_eq!(h.s.damage, [(3, 53, DamageTypeV1::Fixed.code())]);
+    assert_eq!(h.s.hp[3], 0);
+    GAMES.with(|games| {
+        let games = games.borrow();
+        let game = &games[&h.s.game];
+        assert_eq!(game.carriers[&0].retribution.credits, 1);
+        assert_eq!(game.carriers[&2].retribution.credits, 0);
+        assert_eq!(game.carriers[&2].retribution.ready, 0);
+    });
+    assert_eq!(h.s.gold, [100; 3]);
+}
+
+#[test]
+fn retribution_secures_typed_objectives_before_an_equally_close_camp() {
+    unsafe extern "C" fn serpen(ctx: *const c_void, entity: EntityHandleV1) -> u32 {
+        if entity.id() == Some(2) { EntityKindV1::Serpen.code() } else { unsafe { retribution_kind(ctx, entity) } }
+    }
+    unsafe extern "C" fn epic(ctx: *const c_void, entity: EntityHandleV1) -> u32 {
+        if entity.id() == Some(2) { EntityKindV1::Epic.code() } else { unsafe { retribution_kind(ctx, entity) } }
+    }
+
+    for objective_kind in [serpen as unsafe extern "C" fn(_, _) -> _, epic] {
+        let mut h = Host::new();
+        h.s.inventory[0] = vec!["boots".into()];
+        h.s.hp[2] = 40;
+        h.s.hp[3] = 40;
+        retribution_fixture(&mut h, Retribution::Flame, 0);
+        h.v.entity_kind = Some(objective_kind);
+        landing(h.s.game, 3, Some(55), 1, 40, 0);
+        landing(h.s.game, 2, Some(55), 1, 40, 0);
+        h.run(super::tick);
+        assert_eq!(h.s.damage, [(2, 53, DamageTypeV1::Fixed.code())]);
+        assert_eq!(h.s.hp[2], 0);
+        assert_eq!(h.s.hp[3], 40);
+        GAMES.with(|games| assert_eq!(games.borrow()[&h.s.game].carriers[&0].retribution.credits, 1));
+    }
+}
+
+#[test]
+fn retribution_hero_casts_apply_only_after_unlock() {
+    for blessing in [Retribution::Ice, Retribution::Flame, Retribution::Bloody] {
+        let mut h = Host::new();
+        h.s.hp[0] = 500;
+        h.s.hp[2] = 750;
+        retribution_fixture(&mut h, blessing, 4);
+        landing(h.s.game, 2, Some(55), 1, 750, 0);
+        h.run(super::tick);
+        assert!(h.s.damage.is_empty());
+        h.s.tick = 1;
+        h.s.assists[0] = 1;
+        GAMES.with(|games| {
+            games.borrow_mut().get_mut(&h.s.game).unwrap().tokens.insert(55, 0);
+        });
+        landing(h.s.game, 2, Some(55), 1, 750, 0);
+        h.run(super::tick);
+        assert_eq!(h.s.damage, [(2, 15, DamageTypeV1::Fixed.code())]);
+        match blessing {
+            Retribution::Ice => assert!(h.s.buffs.iter().any(|(id, b)| *id == 2 && b.move_speed_mult == -18)),
+            Retribution::Flame => assert!(h.s.buffs.iter().any(|(id, b)| *id == 2 && (b.attack, b.magic_power) == (-10, -12))),
+            Retribution::Bloody => {
+                h.s.tick += crate::ticks(1.0);
+                h.run(super::tick);
+                assert_eq!(h.s.heals, [(0, 16)]);
+                assert_eq!(h.s.damage[1], (2, 16, DamageTypeV1::Ap.code()));
+            }
+            _ => unreachable!(),
+        }
+    }
+}
+
+#[test]
+fn retribution_leaves_cooldown_ready_when_the_camp_is_shielded_or_out_of_range() {
+    unsafe extern "C" fn shield(_: *const c_void, _: EntityHandleV1) -> usize { 20 }
+    unsafe extern "C" fn far(_: *const c_void, _: usize, _: usize) -> u64 { u64::MAX }
+
+    let mut h = Host::new();
+    h.s.inventory[0] = vec!["boots".into()];
+    h.s.hp[3] = 45;
+    retribution_fixture(&mut h, Retribution::Ice, 0);
+    h.v.entity_shield = Some(shield);
+    landing(h.s.game, 3, Some(55), 1, 45, 20);
+    h.run(super::tick);
+    assert!(h.s.damage.is_empty());
+
+    h.v.entity_shield = None;
+    h.v.distance_sq = Some(far);
+    h.s.tick += 1;
+    GAMES.with(|g| g.borrow_mut().get_mut(&h.s.game).unwrap().tokens.insert(55, 0));
+    landing(h.s.game, 3, Some(55), 1, 45, 0);
+    h.run(super::tick);
+    assert!(h.s.damage.is_empty());
+
+    h.v.distance_sq = Some(near);
+    h.s.tick += 1;
+    GAMES.with(|g| g.borrow_mut().get_mut(&h.s.game).unwrap().tokens.insert(55, 0));
+    landing(h.s.game, 3, Some(55), 1, 45, 0);
+    h.run(super::tick);
+    assert_eq!(h.s.damage, [(3, 53, DamageTypeV1::Fixed.code())]);
 }

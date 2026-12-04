@@ -166,7 +166,7 @@ fn load_strings(ctx: &StableClient<'_>) {
     let resolved_strings = Strings {
         tab: reference("tab", &fallback.tab),
         add: reference("add_champion", &fallback.add),
-        hint: reference("hint", &fallback.hint),
+        hint: resolved("hint", &fallback.hint),
         col_champion: reference("col_champion", &fallback.col_champion),
         col_role: reference("col_role", &fallback.col_role),
         col_items: std::array::from_fn(|i| {
@@ -220,7 +220,7 @@ fn apply_strings(ctx: &mut StableClient<'_>) {
     ] {
         ctx.ui_set_properties(path, &format!("placeholder: \"{}\";", escape(text)));
     }
-    ctx.ui_set_text(hint_path(), catalog_hint(&strings.hint));
+    ctx.ui_set_text(hint_path(), &catalog_hint(&strings.hint));
     ctx.ui_set_text(
         &format!("{}.c_champion", colheader_path()),
         &strings.col_champion,
@@ -242,11 +242,11 @@ fn apply_strings(ctx: &mut StableClient<'_>) {
     }
 }
 
-fn catalog_hint(default: &str) -> &str {
+fn catalog_hint(default: &str) -> String {
     if build_config::catalog_missing() {
-        "The match engine did not report MLBB items. Check the career’s Mods status and build-hook-status.log."
+        "The match is missing MLBB items. Check the career’s Mods status.".into()
     } else {
-        default
+        format!("{} · {default}", crate::jungle_mode::current().label())
     }
 }
 
@@ -331,6 +331,10 @@ const EDITOR_RECT_STRATEGY: &str = "x: 47px; y: 182px;";
 // Air left between the editor and the dialog furniture above and below it,
 // matching the 10px the vanilla block leaves under its own header.
 const COMP_SLOT_GAP: f32 = 10.0;
+// Matches the 1280px dialog and 24px content margins in training.ui.
+const COMP_INSET: u32 = 24;
+const COMP_WIDTH: u32 = 1280 - 2 * COMP_INSET;
+const COMP_TOP_FALLBACK: i32 = 182;
 
 // The Team tab's fourth column, left showing (the panel is narrowed to 1364px
 // for it) so the Matchup card, which only game code can populate, stays on
@@ -439,6 +443,8 @@ fn apply_panel_size(ctx: &mut StableClient<'_>) {
     let paths = paths();
     ctx.ui_set_properties(paths.popup, &format!("width: {w}px; height: {h}px;"));
     ctx.ui_set_properties(paths.toolbar, &format!("width: {w}px;"));
+    let hint_width = w.saturating_sub(710);
+    ctx.ui_set_properties(hint_path(), &format!("width: {hint_width}px;"));
     ctx.ui_set_properties(paths.footer, &format!("width: {w}px; height: 100px;"));
     ctx.ui_set_properties(paths.colheader, &format!("width: {strip}px;"));
     ctx.ui_set_properties(
@@ -542,12 +548,13 @@ fn combo_w() -> u32 {
 // strip like the footer's toggles, between the item band and the delete button.
 const FOCUS_CELL_W: u32 = 60;
 const FOCUS_PAD: u32 = 4;
-const FOCUS_W: u32 = 2 * FOCUS_CELL_W + 2 * FOCUS_PAD;
+const FOCUS_SPACING: u32 = 4;
+const FOCUS_W: u32 = 2 * FOCUS_CELL_W + 2 * FOCUS_PAD + FOCUS_SPACING;
 // Air either side of it.
 const FOCUS_GAP: u32 = 8;
 // Its cells' label size: one down from the footer's, for "Phòng thủ" and the
 // like to fit.
-const FOCUS_TEXT_SIZE: u32 = 12;
+const FOCUS_TEXT_SIZE: u32 = 11;
 
 // Left edge of the focus column.
 fn focus_x() -> u32 {
@@ -1670,15 +1677,52 @@ fn refresh_row(ctx: &mut StableClient<'_>, entries: &[ListEntry], row: usize) {
     }
     refresh_focus(ctx, &rows, row);
     if let Some(entry)=rows.get(row) {
-        ctx.ui_set_properties(&format!("{}.gear_jungle", editor_row_path(row)),
-            &super::button_text(&format!("Jungle: {}",entry.gear.jungle.label()), 13, false));
-        ctx.ui_set_properties(&format!("{}.gear_first",editor_row_path(row)), &format!("text: {{ text: \"Global Jungle First: {}\"; }}",if crate::first_slot_rules::current().jungle_first {"On"} else {"Off"}));
-        ctx.ui_set_properties(&format!("{}.gear_boots",editor_row_path(row)), &format!("text: {{ text: \"Roam First: {}\"; }}",if crate::first_slot_rules::current().roam_first {"On"} else {"Off"}));
-        ctx.ui_set_properties(&format!("{}.gear_roam", editor_row_path(row)),
-            &super::button_text(&format!("Roam: {}",entry.gear.roam.label()), 13, false));
-        for old in ["gear_boots","gear_first"]{ctx.ui_set_visible(&format!("{}.{}",editor_row_path(row),old),false);}
-        ctx.ui_set_text(&format!("{}.gear_hint",editor_row_path(row)),"Order: global controls below");
-        ctx.ui_set_properties(&format!("{}.gear_hint",editor_row_path(row)),"x: 488px; width: 400px;");
+        let mode = crate::jungle_mode::current();
+        let path = editor_row_path(row);
+        let modern = mode == crate::jungle_mode::Mode::Retribution;
+        let jungle = matches!(entry.role, build_config::Role::Jungle | build_config::Role::Any);
+        let roam = matches!(entry.role, build_config::Role::Support | build_config::Role::Any);
+        let jungle_label = if modern {
+            format!("Retribution · {}", entry.gear.retribution.label())
+        } else {
+            format!("Jungle · {}", entry.gear.jungle.label())
+        };
+        ctx.ui_set_properties(&format!("{path}.gear_jungle"), &super::button_text(&jungle_label, 13, false));
+        ctx.ui_set_visible(&format!("{path}.gear_jungle"), jungle);
+        ctx.ui_set_properties(&format!("{path}.gear_roam"), &super::button_text(&format!("Roam · {}", entry.gear.roam.label()), 13, false));
+        ctx.ui_set_visible(&format!("{path}.gear_roam"), roam);
+        for old in ["gear_boots", "gear_first"] {
+            ctx.ui_set_visible(&format!("{path}.{old}"), false);
+        }
+        let mut hint = mode.label().to_owned();
+        let gear = crate::first_slot_rules::apply(entry.gear, entry.role);
+        if let Some(champion) = entry.champion.as_deref() {
+            if mode.applies(entry.role) {
+                let plan = crate::jungle_order::plan(entry.role, gear, &entry.slots, || {
+                    crate::jungle_order::finished_boots(champion, entry.role)
+                });
+                if plan.slots.first().and_then(|slot| slot.key.as_deref()).is_some_and(crate::smart_builds::is_boots) {
+                    hint.push_str(" · First buy: Boots");
+                }
+                if let Some(slot) = plan.skipped {
+                    hint.push_str(&format!(" · Slot {} skipped", slot + 1));
+                } else if !plan.unavailable.is_empty() {
+                    hint.push_str(" · Classic pin inactive");
+                } else if !plan.duplicate_boots.is_empty() {
+                    hint.push_str(" · Duplicate boots skipped");
+                } else if gear.retribution != crate::role_gear::Retribution::None
+                    && !plan.slots.iter().filter_map(|slot| slot.key.as_deref()).any(crate::smart_builds::is_boots)
+                {
+                    hint.push_str(" · No footwear slot");
+                }
+            } else if gear.jungle_first && crate::role_gear::jungle_target(champion, entry.role, gear.jungle).is_some() {
+                hint.push_str(" · First buy: Hunter’s Knife");
+            } else if gear.roam_first && crate::role_gear::wants_roam_boots(entry.role, gear) {
+                hint.push_str(" · First buy: Boots");
+            }
+        }
+        ctx.ui_set_text(&format!("{path}.gear_hint"), &hint);
+        ctx.ui_set_properties(&format!("{path}.gear_hint"), "x:488px; width:760px;");
     }
 }
 
@@ -2228,7 +2272,7 @@ fn row_source(row: usize) -> String {
          color: #4a4c56ff;\n\
          stroke: 1;\n\
          back_color: #00000000;\n\
-         child_type: LeftToRight {{ spacing: 0px; }}\n\
+         child_type: LeftToRight {{ spacing: {FOCUS_SPACING}px; }}\n\
          rounding: Uniform {{ rounding: 8; }}\n"
     ));
     for (cell, text) in [
@@ -2780,7 +2824,8 @@ fn comp_test_host(ctx: &mut StableClient<'_>, tactics: &str) {
 
     // Settled before any spawn, because rows carry the panel width in the source
     // they are built from.
-    let resized = slot.map(|s| want_panel_size(s.2, s.3)).unwrap_or(false);
+    let (top, width, height) = slot;
+    let resized = want_panel_size(width, height);
 
     if !already_up {
         // Read here, in `post_update`, for the reason given on the strategy
@@ -2792,21 +2837,17 @@ fn comp_test_host(ctx: &mut StableClient<'_>, tactics: &str) {
         }
     }
 
-    // Geometry is re-asserted every frame too: the 5v5 and lane tests lay out
-    // the same panel differently, and the editor outlives the dialog.
-    apply_panel_size(ctx);
+    // The 5v5 and lane tests share an editor. Resize its surviving nodes only
+    // when the measured slot changes or the editor was reopened.
+    if !already_up || resized {
+        apply_panel_size(ctx);
+    }
     if resized {
         let entries = snapshot_entries();
         rebuild_rows(ctx, &entries);
     }
 
-    // Rects are absolute and the popup's x/y host-relative, so the host origin
-    // comes off ([`host_origin`]). Left in place when the measurement fails.
-    if let Some((x, y, _, _)) = slot {
-        let (origin_x, origin_y) = host_origin(ctx);
-        let (left, top) = (x as i32 - origin_x, y as i32 - origin_y);
-        ctx.ui_set_properties(popup_path(), &format!("x: {left}px; y: {top}px;"));
-    }
+    ctx.ui_set_properties(popup_path(), &format!("x: {COMP_INSET}px; y: {top}px;"));
 
     if !already_up {
         let entries = snapshot_entries();
@@ -2870,22 +2911,19 @@ fn shrink_team_tactics(ctx: &mut StableClient<'_>, tactics: &str) {
     ctx.ui_set_properties(&format!("{tactics}.build_header"), &format!("y: {top}px;"));
 }
 
-// The rectangle for the editor inside the composition test, `(x, y, w, h)` in
-// `ui_node_rect` space: from under the "Personal Tactics" header to above Back,
-// at the header's x and width.
-fn comp_test_slot(ctx: &StableClient<'_>, tactics: &str) -> Option<(f32, f32, u32, u32)> {
-    let header = ctx.ui_node_rect(&format!("{tactics}.build_header"))?;
-    let back = ctx.ui_node_rect(&format!("{tactics}.back"))?;
-    if header.2 <= 0.0 || header.3 <= 0.0 {
-        return None;
-    }
-
-    let top = header.1 + header.3 + COMP_SLOT_GAP;
-    let bottom = back.1 - COMP_SLOT_GAP;
-    if bottom <= top {
-        return None;
-    }
-    Some((header.0, top, header.2 as u32, (bottom - top) as u32))
+// Width comes from the training dialog. A fit-width label may report a narrow
+// rect or be missing, so only its vertical position is used as a landmark.
+fn comp_test_slot(ctx: &StableClient<'_>, tactics: &str) -> (i32, u32, u32) {
+    let measured = ctx.ui_node_rect(tactics).and_then(|(_, host_y, _, _)| {
+        let (_, header_y, _, header_h) = ctx.ui_node_rect(&format!("{tactics}.build_header"))?;
+        let (_, back_y, _, _) = ctx.ui_node_rect(&format!("{tactics}.back"))?;
+        let top = (header_y + header_h + COMP_SLOT_GAP - host_y).round() as i32;
+        let height = (back_y - COMP_SLOT_GAP - host_y - top as f32).floor() as u32;
+        (header_h > 0.0 && top >= 0 && height >= CHROME_H + ROW_HEIGHT + 40)
+            .then_some((top, height))
+    });
+    let (top, height) = measured.unwrap_or((COMP_TOP_FALLBACK, PANEL_H));
+    (top, COMP_WIDTH, height)
 }
 
 // Spawns the window, its rows and the floating lists and registers every
@@ -3109,15 +3147,20 @@ fn place_list(ctx: &mut StableClient<'_>, panel: &str, anchor: &str, width: i32)
     };
     let (x, y, h) = (x.round() as i32, y.round() as i32, h.round() as i32);
 
+    let (left_edge, top_edge, right_edge, bottom_edge) = ctx.ui_node_rect(paths().popup)
+        .filter(|(_, _, w, h)| *w >= width as f32 + 16.0 && *h >= LIST_H as f32 + 16.0)
+        .map(|(x, y, w, h)| {
+            ((x as i32 + 8).max(8), (y as i32 + 8).max(8),
+                ((x + w) as i32 - 8).min(CANVAS_W - 8), ((y + h) as i32 - 8).min(CANVAS_H - 8))
+        })
+        .unwrap_or((8, 8, CANVAS_W - 8, CANVAS_H - 8));
     let below = y + h + 4;
-    let top = if below + LIST_H <= CANVAS_H - 8 {
-        below
+    let top = if below + LIST_H <= bottom_edge {
+        below.max(top_edge)
     } else {
-        (y - LIST_H - 4).max(8)
+        (y - LIST_H - 4).max(top_edge)
     };
-    // Nudged left to keep the whole list on screen, clamped in screen space,
-    // then moved into the host's frame.
-    let left = x.min(CANVAS_W - width - 8).max(8);
+    let left = x.min(right_edge - width).max(left_edge);
 
     let (origin_x, origin_y) = host_origin(ctx);
     let (local_left, local_top) = (left - origin_x, top - origin_y);
@@ -3176,17 +3219,15 @@ fn clear_list_search(ctx: &mut StableClient<'_>, search: &str) {
 // none; else the items whose name starts with it ([`name_search`]) under their
 // category headers, without the Clear row.
 fn item_matches(entries: &[ListEntry], search: &str) -> Vec<usize> {
-    if search.is_empty() {
-        return (0..entries.len()).collect();
-    }
+    let mode = crate::jungle_mode::current();
     let query = search.to_lowercase();
     let mut shown = Vec::new();
     let mut header = None;
     for (index, entry) in entries.iter().enumerate() {
         match entry {
-            ListEntry::Clear => {}
+            ListEntry::Clear => { if search.is_empty() { shown.push(index); } }
             ListEntry::Header(_) => header = Some(index),
-            ListEntry::Item(item) => {
+            ListEntry::Item(item) if mode.allows(&item.key) => {
                 let effect = crate::patches::text::base_option(&item.key)
                     .unwrap_or_default().to_lowercase();
                 let category = item.category.to_lowercase();
@@ -3202,6 +3243,7 @@ fn item_matches(entries: &[ListEntry], search: &str) -> Vec<usize> {
                     shown.push(index);
                 }
             }
+            ListEntry::Item(_) => {}
         }
     }
     shown
@@ -3747,6 +3789,10 @@ fn handle_event(ctx: &mut StableClient<'_>) {
     if path.ends_with(".gear_jungle") || path.ends_with(".gear_roam") {
         if !matches!(event.kind, Some(UiEventKindV1::Click) | None) {return;}
         edit_row(row,|entry| {if path.ends_with(".gear_jungle") {
+            if crate::jungle_mode::current() == crate::jungle_mode::Mode::Retribution {
+                entry.gear.retribution = entry.gear.retribution.next();
+                return;
+            }
             entry.gear.jungle=entry.gear.jungle.next();
             if let Some(target)=entry.champion.as_deref().and_then(|name|crate::role_gear::jungle_target(name,build_config::Role::Jungle,entry.gear.jungle)) {
                 if let Some(slot)=entry.slots.iter_mut().find(|s|s.as_deref().is_some_and(crate::role_gear::is_jungle_key)) {*slot=Some(target.into());}
@@ -3850,7 +3896,7 @@ fn pick_item(ctx: &mut StableClient<'_>, entries: &[ListEntry], index: usize) {
     // picking the Clear row — kept because it is the quicker gesture once known.
     let picked = match entries.get(index) {
         Some(ListEntry::Clear) => None,
-        Some(ListEntry::Item(item)) => {
+        Some(ListEntry::Item(item)) if crate::jungle_mode::current().allows(&item.key) => {
             let already =
                 pinned_key(&snapshot_rows(), row, slot).as_deref() == Some(item.key.as_str());
             (!already).then(|| item.key.clone())
@@ -3951,6 +3997,7 @@ impl StableExtension for StrategyPicker {
         // The editor's two toggles, which are the loaded save's. After the
         // line above, whose word it takes that the save has been read.
         build_config::sync_settings(ctx);
+        crate::jungle_mode::sync(ctx);
 
         // The save's item balance patches: state, due checks, and patched
         // numbers in any item tooltip up, after the save is read. One atomic
@@ -4105,7 +4152,7 @@ impl StableExtension for StrategyPicker {
         // which is never Builds, and `post_update` runs after it.
         if with_state(|state| state.showing).unwrap_or(false) {
             let hint_strings=strings();
-            ctx.ui_set_text(hint_path(), catalog_hint(&hint_strings.hint));
+            ctx.ui_set_text(hint_path(), &catalog_hint(&hint_strings.hint));
             ctx.ui_set_visible(ITEM_INFO_BTN, true);
             keep_matchup(ctx);
             crate::options_row::sync_editor(ctx, paths().footer, panel_size().0);

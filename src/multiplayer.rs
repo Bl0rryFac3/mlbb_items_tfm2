@@ -189,6 +189,21 @@ pub(crate) fn active() -> bool {
     ACTIVE.load(Ordering::Relaxed)
 }
 
+// The stable host exposes a lookup for a known player ID, but does not
+// enumerate connected clients. A missing or older peer cannot confirm new
+// simulation rules, so a multiplayer session uses the common Classic rules.
+pub(crate) fn effective_jungle_mode(mode: crate::jungle_mode::Mode) -> crate::jungle_mode::Mode {
+    if active() {
+        crate::jungle_mode::Mode::Classic
+    } else {
+        mode
+    }
+}
+
+pub(crate) fn can_choose_jungle_mode() -> bool {
+    !active()
+}
+
 // The host's Smart Builds boots toggle, in force on a guest's game; `None` where this
 // game's own is (single player, the host, or nothing heard yet).
 pub(crate) fn host_smart_boots() -> Option<bool> {
@@ -269,6 +284,7 @@ pub(crate) fn sync(ctx: &mut StableClient<'_>) {
 
 fn set_active(why: &str) {
     if !ACTIVE.swap(true, Ordering::Relaxed) {
+        crate::build_config::pins_changed();
         REPAINT.store(true, Ordering::Relaxed);
         log(&format!("on ({why})"));
     }

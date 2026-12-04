@@ -44,6 +44,18 @@ impl Table {
         self.balances.entry(revision.to_owned()).or_default().fold(patch, players);
     }
  }
+ pub(super) fn retribution_totals(&self) -> BTreeMap<(String, String), Count> {
+    let mut counts = BTreeMap::new();
+    for (revision, table) in &self.balances {
+        if !revision.starts_with("retribution-v1-") {
+            continue;
+        }
+        for ((_, champion, _, _, key), count) in &table.slots {
+            counts.entry((champion.clone(), key.clone())).or_insert_with(Count::default).merge(*count);
+        }
+    }
+    counts
+ }
  pub fn under_balance(&self, revision: Option<&str>) -> Self {
     let Some(selected) = revision.map_or(Some(self), |revision| self.balances.get(revision)) else {
         return Self::default();

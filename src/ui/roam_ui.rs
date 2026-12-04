@@ -1,6 +1,6 @@
-//! Per-champion roaming presentation. Shared boot definitions remain unchanged.
+//! Per-champion boot blessings in match item grids and tooltips.
 use super::{item_counts, item_spend, match_builds};
-use crate::role_gear::{self, Roam, RoamStatus};
+use crate::role_gear::{self, Retribution, Roam, RoamStatus};
 use mod_api_stable::StableClient;
 use std::sync::{
     atomic::{AtomicU32, Ordering},
@@ -8,42 +8,154 @@ use std::sync::{
 };
 const TIP: &str = "ingame.item_tooltip";
 const DESC: &str = "ingame.item_tooltip.data.desc";
-const BADGE: &str = "mlbb_roam_badge";
+const BADGE: &str = "mlbb_boot_blessing";
 static SHOWN: Mutex<Vec<String>> = Mutex::new(Vec::new());
 static HAD_TIP: Mutex<bool> = Mutex::new(false);
 
-pub(super) fn badge_source(roam: Roam, size: usize) -> Option<String> {
-    let color = role_gear::badge_colour(roam)?;
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum BootBadge {
+    Roam(Roam),
+    Ice,
+    Flame,
+    Bloody,
+}
+
+impl BootBadge {
+    fn icon(self) -> &'static str {
+        match self {
+            Self::Roam(_) => "roam",
+            Self::Ice => "ice",
+            Self::Flame => "flame",
+            Self::Bloody => "bloody",
+        }
+    }
+}
+
+pub(super) fn has_boot_context(key: &str, status: Option<&RoamStatus>) -> bool {
+    role_gear::is_completed_boot(key)
+        || (key == "boots" && status.is_some_and(|s| s.retribution.is_some()))
+}
+
+pub(super) fn badge_for_boot(status: &RoamStatus, key: &str) -> Option<BootBadge> {
+    if !has_boot_context(key, Some(status)) {
+        return None;
+    }
+    if let Some(retribution) = status.retribution {
+        return match retribution.blessing() {
+            Retribution::Ice => Some(BootBadge::Ice),
+            Retribution::Flame => Some(BootBadge::Flame),
+            Retribution::Bloody => Some(BootBadge::Bloody),
+            Retribution::Auto | Retribution::None => None,
+        };
+    }
+    role_gear::badge_colour(status.roam).map(|_| BootBadge::Roam(status.roam))
+}
+
+fn badge_source(badge: BootBadge, size: usize) -> Option<String> {
+    let glyph = size.saturating_sub(4);
+    let icon = badge.icon();
+    let artwork = match badge {
+        BootBadge::Roam(roam) => {
+            let color = role_gear::badge_colour(roam)?;
+            format!(
+                r##"#{icon}:image {{ ignore_event: true; x: 2px; y: 2px;
+                    width: {glyph}px; height: {glyph}px;
+                    source: "asset/base/ui/banpick/champion_stat_icon#sheet";
+                    rect_tag: "speed_0"; color: {color};
+                }}"##
+            )
+        }
+        _ => pixel_glyph(badge, glyph),
+    };
     Some(format!(
         r##"{BADGE}:color {{
       palette: false; ignore_event: true;
       anchor_x: 1; pivot_x: 1; x: 0px; y: 0px;
       width: {size}px; height: {size}px; color: #141722ff;
       rounding: Uniform {{ rounding: 3; }}
-      #icon:image {{ ignore_event: true; x: 2px; y: 2px;
-        width: {glyph}px; height: {glyph}px;
-        source: "asset/base/ui/banpick/champion_stat_icon#sheet";
-        rect_tag: "speed_0"; color: {color};
-      }}
-    }}"##,
-        glyph = size.saturating_sub(4)
+      {artwork}
+    }}"##
     ))
 }
+
+fn pixel_glyph(badge: BootBadge, size: usize) -> String {
+    use std::fmt::Write as _;
+
+    let (rows, tint, highlight) = match badge {
+        BootBadge::Ice => (
+            ["...#...", ".#.#.#.", "..#+#..", "##+++##", "..#+#..", ".#.#.#.", "...#..."],
+            "#58c9ffff",
+            "#d6f6ffff",
+        ),
+        BootBadge::Flame => (
+            ["...#...", "...##..", "..####.", ".#####.", ".##+##.", ".#++##.", "..###.."],
+            "#ff923fff",
+            "#ffe39cff",
+        ),
+        BootBadge::Bloody => (
+            ["...#...", "..###..", "..###..", ".#+###.", ".#+###.", ".#####.", "..###.."],
+            "#f05b9eff",
+            "#ffc1dfff",
+        ),
+        BootBadge::Roam(_) => unreachable!("Roam uses its existing sprite"),
+    };
+    let icon = badge.icon();
+    let mut source = format!(
+        "#{icon}:color {{ palette: false; ignore_event: true; x: 2px; y: 2px; \
+         width: {size}px; height: {size}px; color: #00000000;"
+    );
+    // Snap the original seven-pixel silhouettes to the two native tile sizes.
+    for (y, row) in rows.iter().enumerate() {
+        for (x, pixel) in row.bytes().enumerate() {
+            let color = match pixel {
+                b'#' => tint,
+                b'+' => highlight,
+                _ => continue,
+            };
+            let left = x * size / 7;
+            let top = y * size / 7;
+            let width = (x + 1) * size / 7 - left;
+            let height = (y + 1) * size / 7 - top;
+            let _ = write!(
+                source,
+                "#p{x}_{y}:color {{ palette: false; ignore_event: true; x: {left}px; y: {top}px; \
+                 width: {width}px; height: {height}px; color: {color}; }}"
+            );
+        }
+    }
+    source.push('}');
+    source
+}
+
 fn ensure_badge(
     ctx: &mut StableClient<'_>,
     parent: &str,
-    roam: Roam,
+    badge: BootBadge,
     size: usize,
 ) -> Option<String> {
-    let source = badge_source(roam, size)?;
     let path = format!("{parent}.{BADGE}");
-    if !ctx.ui_exists(&path) && !ctx.ui_spawn_source(parent, &source) {
-        static FAILED:std::sync::OnceLock<()>=std::sync::OnceLock::new();
-        if FAILED.set(()).is_ok() {crate::hook::build_status("roaming/badge-spawn",format!("could not spawn badge under {parent}; effect={roam:?}"));}
-        return None;
+    let icon = format!("{path}.{}", badge.icon());
+    if !ctx.ui_exists(&icon) {
+        let source = badge_source(badge, size)?;
+        if ctx.ui_exists(&path) {
+            ctx.ui_remove_node(&path);
+        }
+        if !ctx.ui_spawn_source(parent, &source) {
+            static FAILED: std::sync::OnceLock<()> = std::sync::OnceLock::new();
+            if FAILED.set(()).is_ok() {
+                crate::hook::build_status(
+                    "roaming/badge-spawn",
+                    format!("could not spawn badge under {parent}; effect={badge:?}"),
+                );
+            }
+            return None;
+        }
     }
-    let color = role_gear::badge_colour(roam)?;
-    ctx.ui_set_properties(&format!("{path}.icon"), &format!("color: {color};"));
+    if let BootBadge::Roam(roam) = badge {
+        if let Some(color) = role_gear::badge_colour(roam) {
+            ctx.ui_set_properties(&icon, &format!("color: {color};"));
+        }
+    }
     ctx.ui_set_visible(&path, true);
     Some(path)
 }
@@ -65,11 +177,19 @@ pub(super) fn context_option(base: &str, status: Option<&RoamStatus>, tick: usiz
     // the boot's own stats/passive prefix. This is idempotent across hover frames.
     let prefix = base
         .lines()
-        .take_while(|l| !plain(l).trim_start().starts_with("Roaming"))
+        .take_while(|l| {
+            let line = plain(l);
+            let line = line.trim_start();
+            !line.starts_with("Roaming") && !line.starts_with("Jungle ·")
+        })
         .collect::<Vec<_>>()
         .join("\n");
     let effect = status
-        .map(|s| role_gear::selected_roam_description(s, tick))
+        .map(|s| {
+            s.retribution.map_or_else(|| role_gear::selected_roam_description(s, tick), |retribution| {
+                format!("Jungle · {}", retribution.display(tick).0)
+            })
+        })
         .unwrap_or_else(|| "Roaming: Selection unavailable.".into());
     if prefix.trim().is_empty() {
         effect
@@ -81,7 +201,7 @@ fn grid_targets(
     ctx: &StableClient<'_>,
     seed: Option<u64>,
     tick: Option<usize>,
-) -> Vec<(String, Roam, usize)> {
+) -> Vec<(String, BootBadge, usize)> {
     let mut wanted = Vec::new();
     for (view, host) in item_spend::ROW_HOSTS {
         if ctx.ui_visible(view) != Some(true) {
@@ -96,15 +216,17 @@ fn grid_targets(
                 let Some(status) = role_gear::shown_roam_status(seed, side, lane, tick) else {
                     continue;
                 };
-                if role_gear::badge_colour(status.roam).is_none() {
+                if status.boot_slots.is_empty()
+                    || (status.retribution.is_none() && role_gear::badge_colour(status.roam).is_none())
+                {
                     continue;
                 }
                 let nodes = item_spend::slot_nodes(ctx, &format!("{host}.{row}.{half}.items"));
                 for (slot, key) in &status.boot_slots {
-                    if role_gear::is_completed_boot(key) {
-                        if let Some(node) = nodes.get(*slot) {
-                            wanted.push((node.clone(), status.roam, 16));
-                        }
+                    if let (Some(node), Some(badge)) =
+                        (nodes.get(*slot), badge_for_boot(&status, key))
+                    {
+                        wanted.push((node.clone(), badge, 16));
                     }
                 }
             }
@@ -121,13 +243,13 @@ fn sync_badges(ctx: &mut StableClient<'_>) {
     let tick = item_counts::shown_tick(ctx);
     let mut wanted = grid_targets(ctx, seed, tick);
     wanted.extend(
-        match_builds::planned_roam_badges(ctx)
+        match_builds::planned_boot_badges(ctx)
             .into_iter()
-            .map(|(path, roam)| (path, roam, 13)),
+            .map(|(path, badge)| (path, badge, 13)),
     );
     let mut paths = Vec::new();
-    for (host, roam, size) in wanted {
-        if let Some(path) = ensure_badge(ctx, &host, roam, size) {
+    for (host, badge, size) in wanted {
+        if let Some(path) = ensure_badge(ctx, &host, badge, size) {
             paths.push(path);
         }
     }
@@ -164,7 +286,7 @@ fn sync_native_tip(ctx: &mut StableClient<'_>) {
         restore_desc_anchor(ctx);
         return;
     };
-    if !role_gear::is_completed_boot(&key) {
+    if key != "boots" && !role_gear::is_completed_boot(&key) {
         restore_desc_anchor(ctx);
         return;
     }
@@ -179,6 +301,10 @@ fn sync_native_tip(ctx: &mut StableClient<'_>) {
                 .any(|(s, k)| *s == slot && k == &key))
         .then_some(status)
     });
+    if !has_boot_context(&key, status.as_ref()) {
+        restore_desc_anchor(ctx);
+        return;
+    }
     let Some(base) = ctx.ui_text(DESC) else {
         return;
     };
@@ -211,11 +337,12 @@ fn sync_native_tip(ctx: &mut StableClient<'_>) {
     if let Ok(mut b) = HAD_TIP.lock() {
         *b = true;
     }
-    if let Some(s) = status {
-        if ensure_badge(ctx, &format!("{TIP}.data.slot"), s.roam, 16).is_none() {
-            ctx.ui_remove_node(&format!("{TIP}.data.slot.{BADGE}"));
-        }
-    } else {
+    if status
+        .as_ref()
+        .and_then(|s| badge_for_boot(s, &key))
+        .and_then(|badge| ensure_badge(ctx, &format!("{TIP}.data.slot"), badge, 16))
+        .is_none()
+    {
         ctx.ui_remove_node(&format!("{TIP}.data.slot.{BADGE}"));
     }
 }
@@ -230,6 +357,7 @@ mod tests {
     fn status(roam: Roam) -> RoamStatus {
         RoamStatus {
             roam,
+            retribution: None,
             progress_known: true,
             boots: true,
             boot_slots: vec![(0, "magic_shoes".into())],
@@ -262,12 +390,57 @@ mod tests {
             (Roam::Encourage, "#ed5c6bff"),
             (Roam::DireHit, "#65baffff"),
         ] {
-            let source = badge_source(r, 16).unwrap();
+            let source = badge_source(BootBadge::Roam(r), 16).unwrap();
             assert!(source.contains(c));
             assert!(source.contains("speed_0"));
             assert!(source.contains("ignore_event: true"));
         }
-        assert!(badge_source(Roam::None, 16).is_none());
-        assert!(badge_source(Roam::Auto, 16).is_none());
+        assert!(badge_source(BootBadge::Roam(Roam::None), 16).is_none());
+        assert!(badge_source(BootBadge::Roam(Roam::Auto), 16).is_none());
+    }
+
+    #[test]
+    fn retribution_badges_follow_the_junglers_boots_and_keep_distinct_icons() {
+        let mut holder = status(Roam::None);
+        for (blessing, badge, tint) in [
+            (Retribution::Ice, BootBadge::Ice, "#58c9ffff"),
+            (Retribution::Flame, BootBadge::Flame, "#ff923fff"),
+            (Retribution::Bloody, BootBadge::Bloody, "#f05b9eff"),
+        ] {
+            holder.retribution = Some(
+                crate::retribution::State {
+                    blessing,
+                    equipped: true,
+                    ..Default::default()
+                }
+                .into(),
+            );
+            assert_eq!(badge_for_boot(&holder, "boots"), Some(badge));
+            assert_eq!(badge_for_boot(&holder, "demon_shoes"), Some(badge));
+            assert_eq!(badge_for_boot(&holder, "raptor_machete"), None);
+            assert_eq!(badge_for_boot(&holder, "blade_of_despair"), None);
+            for size in [13, 16] {
+                let source = badge_source(badge, size).unwrap();
+                assert!(source.contains(&format!("#{}:color", badge.icon())));
+                assert!(source.contains(tint));
+                assert!(source.contains("anchor_x: 1; pivot_x: 1;"));
+            }
+        }
+        let text = context_option("Movement Speed", Some(&holder), 0);
+        assert!(text.starts_with("Movement Speed\nJungle · Bloody Retribution"));
+        assert_eq!(context_option(&text, Some(&holder), 0), text);
+
+        for blessing in [Retribution::None, Retribution::Auto] {
+            holder.retribution = Some(
+                crate::retribution::State { blessing, ..Default::default() }.into(),
+            );
+            assert_eq!(badge_for_boot(&holder, "boots"), None);
+            assert_eq!(badge_for_boot(&holder, "demon_shoes"), None);
+        }
+        assert_eq!(badge_for_boot(&status(Roam::Favor), "boots"), None);
+        assert_eq!(
+            badge_for_boot(&status(Roam::Favor), "demon_shoes"),
+            Some(BootBadge::Roam(Roam::Favor))
+        );
     }
 }

@@ -35,7 +35,8 @@ struct State {
     selected_slot: usize,
     item_page: usize,
     undo_slots: Option<Vec<Option<String>>>,
-    policy: (u8, u8),
+    policy: (u8, u8, u8),
+    legacy_picker: bool,
     message: String,
     painted: String,
     drawn_for: Option<DrawInput>,
@@ -63,7 +64,7 @@ fn edit_box(id: &str, x: usize, y: usize, width: usize, placeholder: &str) -> St
 fn shell_source() -> String {
     let search = edit_box("champion_search", 24, 82, 385, "Search champions");
     let name = edit_box("plan_name", 36, 721, 350, "Name this alternative");
-    let equipment = edit_box("equipment_search", 1168, 115, 374, "Search equipment");
+    let equipment = edit_box("equipment_search", 1168, 61, 374, "Search equipment");
     format!(r#"mlbb_build_stats:color {{
         y:52px; width:1600px; height:916px; color:#161721ff;
         rounding:Uniform{{rounding:12;}} {search}{name}{equipment}
@@ -310,13 +311,16 @@ fn planner_event(ctx: &mut StableClient<'_>, state: &mut State, id: &str, champi
         return;
     }
     let role = Role::ALL[state.lane];
-    let policy = (crate::first_slot_rules::current().code(), crate::item_tiers::rule().code());
-    if let Some(slot) = id.strip_prefix("select_slot_").and_then(|s| s.parse::<usize>().ok()) {
+    let policy = (crate::first_slot_rules::current().code(), crate::item_tiers::rule().code(), crate::jungle_mode::current().code());
+    if let Some(slot) = id.strip_prefix("select_slot_")
+        .or_else(|| id.strip_prefix("warning_slot_"))
+        .and_then(|value| value.parse::<usize>().ok())
+    {
         state.selected_slot = slot.min(5);
         return;
     }
     if let Some(key) = id.strip_prefix("pick_item_") {
-        if let Some((row, _)) = state.preview.as_mut().filter(|_| eligible().contains(key)) {
+        if let Some((row, _)) = state.preview.as_mut().filter(|_| eligible().contains(key) && crate::jungle_mode::current().allows(key)) {
             state.undo_slots = Some(row.slots.clone());
             row.slots.resize(6, None);
             row.slots[state.selected_slot] = Some(key.to_owned());
@@ -324,6 +328,7 @@ fn planner_event(ctx: &mut StableClient<'_>, state: &mut State, id: &str, champi
         return;
     }
     match id {
+        "plan_legacy" => { state.legacy_picker = !state.legacy_picker; state.item_page = 0; }
         "preview" | "planner" => {
             let rows = build_config::load_champion_rows();
             let mut row = current_plan(&rows, champion, role);
@@ -678,12 +683,13 @@ fn planner_items(
     catalog: &std::collections::BTreeMap<String, item_stats::ItemInfo>,
     query: &str,
     favorites: &BTreeSet<String>,
+    legacy_only: bool,
 ) -> Vec<(String, String)> {
-    let query = query.to_lowercase();
     let mut entries: Vec<_> = eligible().into_iter().filter_map(|key| {
         let name = item_name(catalog, Some(&key));
-        let lower = name.to_lowercase();
-        query.split_whitespace().all(|word| lower.contains(word) || key.contains(word))
+        (crate::jungle_mode::current().allows(&key)
+            && (!legacy_only || crate::mlbb::legacy_label(&key))
+            && super::catalog_filter::matches_item(&key, &name, query))
             .then_some((key, name))
     }).collect();
     entries.sort_by(|a, b| favorites.contains(&b.0).cmp(&favorites.contains(&a.0)).then(a.1.cmp(&b.1)));
@@ -711,11 +717,23 @@ fn draw_plan(
     let cat = item_stats::catalog();
     let current = current_plan(baseline, champion, row.role);
     let ordered = planned_order(row);
+    let mode = crate::jungle_mode::current();
+    let gear = crate::first_slot_rules::apply(row.gear, row.role);
+    let modern_plan = (mode == crate::jungle_mode::Mode::Retribution).then(|| {
+        crate::jungle_order::plan(row.role, gear, &row.slots, || crate::jungle_order::finished_boots(champion, row.role))
+    });
+    let boot_first = mode.applies(row.role)
+        && ordered.first().and_then(Option::as_deref).is_some_and(crate::smart_builds::is_boots);
     let apply_locked = super::options_row::locked_now(ctx);
     let invalid = build_error(row, &cat);
     let title = format!("Build Planner · {} · {}", cname(ctx, champion), row.role.label());
     body.push_str(&label("plan_title", 24, 18, 1250, &title, 24));
-    body.push_str(&label("plan_subtitle", 24, 53, 1300, "Compare your active pins with the draft. Choose a slot to change it.", 15));
+    let subtitle = if mode.applies(row.role) {
+        format!("{} · {}", mode.label(), gear.retribution.resolve(champion).label())
+    } else {
+        mode.label().into()
+    };
+    body.push_str(&label("plan_subtitle", 24, 53, 1250, &subtitle, 15));
 
     let mut select = |id: &str, x, y, width, title: &str| {
         body.push_str(&button(id, x, y, width, title));
@@ -739,12 +757,36 @@ fn draw_plan(
         buttons.push(id);
         let old = current.slots.get(slot).and_then(Option::as_ref);
         let draft = row.slots.get(slot).and_then(Option::as_ref);
-        let target = effective.as_ref().map(|key| crate::item_tiers::for_slot(key, slot).unwrap_or_else(|| key.clone()));
+        let target = effective.as_ref().map(|key| {
+            crate::item_tiers::for_slot(key, slot.saturating_sub(usize::from(boot_first)))
+                .unwrap_or_else(|| key.clone())
+        });
         for (index, x, key) in [(0, 169, old), (1, 472, draft), (2, 768, target.as_ref())] {
             if let Some(key) = key {
                 body.push_str(&icon(&format!("plan_icon{slot}_{index}"), x, y+3, key));
             }
             body.push_str(&label(&format!("plan_name{slot}_{index}"), x+30, y, 264, &item_name(&cat, key), 14));
+        }
+        if let Some(plan) = &modern_plan {
+            let warning = if plan.unavailable.contains(&slot) {
+                Some("Classic Jungle only")
+            } else if plan.duplicate_boots.contains(&slot) {
+                Some("Duplicate footwear skipped")
+            } else if plan.skipped == Some(slot) {
+                Some("Saved pin skipped this match")
+            } else {
+                None
+            };
+            if let Some(warning) = warning {
+                let id = format!("warning_slot_{slot}");
+                body.push_str(&button(&id, 500, y+24, 258, warning));
+                buttons.push(id);
+            }
+            if let Some(original) = plan.slots.get(slot).and_then(|slot| slot.original).filter(|&from| from != slot) {
+                body.push_str(&label(&format!("moved{slot}"), 950, y+24, 165, &format!("From slot {}", original + 1), 12));
+            }
+        } else if let Some(from) = effective.as_ref().and_then(|key| row.slots.iter().position(|saved| saved.as_ref() == Some(key))).filter(|&from| from != slot) {
+            body.push_str(&label(&format!("moved{slot}"), 950, y+24, 165, &format!("From slot {}", from + 1), 12));
         }
         if let Some(key) = target {
             if let Some((low, high)) = super::item_spend::route_price_range(&key) {
@@ -758,18 +800,34 @@ fn draw_plan(
     }
     let rule = ["All Mythicals", "First Item Mythical", "No Mythicals"][crate::item_tiers::rule().code() as usize];
     let first = crate::first_slot_rules::current();
-    let gear = crate::first_slot_rules::apply(row.gear, row.role);
-    let rule_text = format!("{rule} · Jungle First {} · Roam Boots First {} · Jungle {} · Roam {}",
-        if first.jungle_first {"on"} else {"off"}, if first.roam_first {"on"} else {"off"},
-        gear.jungle.label(), gear.roam.label());
+    let rule_text = if let Some(Some(key)) = ordered.first() {
+        let first_purchase = if boot_first || crate::smart_builds::is_boots(key) {
+            "Boots"
+        } else if crate::role_gear::is_jungle_key(key) {
+            "Hunter’s Knife"
+        } else {
+            "See recipe"
+        };
+        let completed = crate::item_tiers::for_slot(key, 0).unwrap_or_else(|| key.clone());
+        format!("First buy · {first_purchase}     First completed · {}     {rule}", item_name(&cat, Some(&completed)))
+    } else if mode.applies(row.role) && gear.retribution != crate::role_gear::Retribution::None
+        && !ordered.iter().flatten().any(|key| crate::smart_builds::is_boots(key)) {
+        "Free an equipment slot to equip Retribution boots.".into()
+    } else {
+        format!("{rule} · Jungle First {} · Roam Boots First {}",
+            if first.jungle_first {"on"} else {"off"}, if first.roam_first {"on"} else {"off"})
+    };
     body.push_str(&label("order", 30, 550, 1080, &rule_text, 14));
+    let boot_conflict = mode.applies(row.role) && gear.retribution != crate::role_gear::Retribution::None
+        && !ordered.iter().flatten().any(|key| crate::smart_builds::is_boots(key));
     let gold = match route_total {
         Some((0,0)) => "Choose a pin to estimate its route cost.".into(),
         Some((low, high)) if high == low => format!("Estimated equipment route cost: {low} G. AI choices excluded."),
         Some((low, high)) => format!("Estimated equipment route cost: {low}–{high} G. AI choices excluded."),
         None => "Some draft pins have no known route price.".into(),
     };
-    body.push_str(&label("est", 30, 578, 1080, &gold, 14));
+    let estimate = if boot_conflict { "No footwear slot. Clear a pin to equip Retribution." } else { &gold };
+    body.push_str(&label("est", 30, 578, 1080, estimate, 14));
     if let Some(error) = invalid {
         body.push_str(&label("plan_problem", 30, 606, 1060, error, 15));
     } else if let Some(key) = row.slots.get(state.selected_slot).and_then(Option::as_ref) {
@@ -783,16 +841,20 @@ fn draw_plan(
 
     let empty_favorites = BTreeSet::new();
     let favorites = state.library.as_ref().map(|library| library.favorites()).unwrap_or(&empty_favorites);
-    let choices = planner_items(&cat, query, favorites);
+    let choices = planner_items(&cat, query, favorites, state.legacy_picker);
     state.item_page = state.item_page.min(choices.len().saturating_sub(1) / 9);
-    body.push_str(&label("pick_title",1166,156,365,&format!("Equipment for slot {}",state.selected_slot+1),15));
+    body.push_str(&label("pick_title",1166,154,250,&format!("Equipment for slot {}",state.selected_slot+1),15));
+    body.push_str(&selection_button("plan_legacy", 1430, 151, 112, "Legacy", state.legacy_picker));
+    buttons.push("plan_legacy".into());
     if choices.is_empty() {
         body.push_str(&label("no_items",1170,198,350,"No equipment matches your search.",14));
     }
     for (index, (key, name)) in choices.iter().enumerate().skip(state.item_page*9).take(9) {
         let y = 191 + (index%9)*42;
         let id = format!("pick_item_{key}");
-        let title = if favorites.contains(key) { format!("★  {name}") } else { name.clone() };
+        let tag = if crate::mlbb::legacy_label(key) { " · Legacy" } else { "" };
+        let star = if favorites.contains(key) { "★  " } else { "" };
+        let title = format!("{star}{name}{tag}");
         body.push_str(&button(&id, 1206, y, 336, &title));
         buttons.push(id);
         body.push_str(&icon(&format!("pick_icon{index}"), 1173, y+4, key));

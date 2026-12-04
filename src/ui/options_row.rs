@@ -268,6 +268,7 @@ pub(crate) fn sync(ctx: &mut StableClient<'_>) {
 
     let competition = options_dialog::competition_up(ctx, &dialog);
     ctx.ui_set_visible(&row, competition);
+    super::jungle_options::sync(ctx, &contents, competition);
     super::first_slot_options::sync(ctx,&contents,false,competition);
     if opened || frame % LOG_EVERY == 0 {
         log("dialog", || {
@@ -284,17 +285,17 @@ pub(crate) fn sync(ctx: &mut StableClient<'_>) {
     }
 }
 
-// Same saved rule and handler as Options, exposed beside the normal Builds
-// footer controls. Narrow training panels keep the existing Options control.
+// Same saved rule and handler as Options. The training editor puts these
+// controls beside the first-slot rules on the lower line of its footer.
 pub(crate) fn sync_editor(ctx: &mut StableClient<'_>, footer: &str, width: u32) {
     use std::sync::Mutex;
-    static LAST: Mutex<Option<(String, u8)>> = Mutex::new(None);
+    static LAST: Mutex<Option<(String, u8, u32)>> = Mutex::new(None);
     super::first_slot_options::sync(ctx,footer,true,width >= 755);
 
     let row = format!("{footer}.{ROW}");
     let locked = locked_now(ctx);
     LOCKED.store(locked, Ordering::Relaxed);
-    if width < 1340 {
+    if width < 1136 {
         ctx.ui_set_visible(&row, false);
         return;
     }
@@ -313,15 +314,17 @@ pub(crate) fn sync_editor(ctx: &mut StableClient<'_>, footer: &str, width: u32) 
     }
     ctx.ui_set_visible(&row, true);
     let current = look(crate::item_tiers::rule(), locked);
+    let top = if width >= 1340 { 10 } else { 54 };
     let changed = LAST
         .lock()
         .map(|mut last| {
-            let changed = fresh || last.as_ref() != Some(&(row.clone(), current));
-            *last = Some((row.clone(), current));
+            let changed = fresh || last.as_ref() != Some(&(row.clone(), current, top));
+            *last = Some((row.clone(), current, top));
             changed
         })
         .unwrap_or(true);
     if changed {
+        ctx.ui_set_properties(&row, &format!("y: {top}px;"));
         paint(ctx, &row);
     }
 }

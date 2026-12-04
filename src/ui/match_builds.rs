@@ -2391,10 +2391,15 @@ fn fill_tip(ctx: &mut StableClient<'_>, key: &str, cost: Option<usize>, roam:Opt
     // joins it to the stat block it draws itself. Here that first, empty line
     // is laid over the stat lines' last gap rather than left as a hole.
     let option = text_ref(ctx, &format!("{key}.option"));
-    let option=if crate::role_gear::is_completed_boot(key) {
-        let text=super::roam_ui::context_option(option.as_ref().map(|(_,t)|t.as_str()).unwrap_or(""),roam,tick);Some((text.clone(),text))
-    } else {option};
-    let patched = if crate::role_gear::is_completed_boot(key) {
+    let boot_context = super::roam_ui::has_boot_context(key, roam);
+    let option = if boot_context {
+        let base = option.as_ref().map_or("", |(_, text)| text.as_str());
+        let text = super::roam_ui::context_option(base, roam, tick);
+        Some((text.clone(), text))
+    } else {
+        option
+    };
+    let patched = if boot_context {
         None
     } else {
         crate::patches::text::option_now(key)
@@ -2587,11 +2592,19 @@ fn show_tip(ctx: &mut StableClient<'_>, board: &Rows, target: Option<Spot>) {
         return;
     }
 
-    if age>0 && age%30==0 {
-        if let Some(key)=held.and_then(|s|s.key.as_deref()).filter(|k|crate::role_gear::is_completed_boot(k)) {
-            let seed=shown_seed();let tick=super::item_counts::shown_tick(ctx);let roam=crate::role_gear::shown_roam_status(seed,spot.0,spot.1,tick);
-            let body=fill_tip(ctx,key,super::item_spend::planned(seed,spot,key),roam.as_ref(),tick.unwrap_or(0));
-            let _=with(|p|p.body=Some(body));place_tip(ctx,body,&slot_path(spot),edge);
+    if age > 0 && age % 30 == 0 {
+        if let Some(key) = held.and_then(|s| s.key.as_deref()).filter(|key| {
+            *key == "boots" || crate::role_gear::is_completed_boot(key)
+        }) {
+            let seed = shown_seed();
+            let tick = super::item_counts::shown_tick(ctx);
+            let status = crate::role_gear::shown_roam_status(seed, spot.0, spot.1, tick);
+            if super::roam_ui::has_boot_context(key, status.as_ref()) {
+                let cost = super::item_spend::planned(seed, spot, key);
+                let body = fill_tip(ctx, key, cost, status.as_ref(), tick.unwrap_or(0));
+                let _ = with(|p| p.body = Some(body));
+                place_tip(ctx, body, &slot_path(spot), edge);
+            }
         }
     }
     if age == FILL_AFTER {
@@ -2611,12 +2624,31 @@ pub(super) fn shown_seed() -> Option<u64> {
         .flatten()
         .or_else(crate::tactics::rendered_seed)
 }
-pub(super) fn planned_roam_badges(ctx:&StableClient<'_>)->Vec<(String,crate::role_gear::Roam)> {
-    if ctx.ui_visible(PANEL)!=Some(true) {return Vec::new();}
-    let Some(board)=with(|p|p.rows.clone()).flatten() else{return Vec::new();};
-    let seed=shown_seed();let tick=super::item_counts::shown_tick(ctx);let mut out=Vec::new();
-    for (lane,cells) in board.iter().enumerate() {for (side,cell) in cells.iter().enumerate() {
-        let Some(cell)=cell else{continue;};let Some(s)=crate::role_gear::shown_roam_status(seed,side,lane,tick) else{continue;};
-        for (slot,held) in cell.slots.iter().enumerate() {if held.key.as_deref().is_some_and(crate::role_gear::is_completed_boot) {out.push((slot_path((side,lane,slot)),s.roam));}}
-    }}out
+pub(super) fn planned_boot_badges(ctx: &StableClient<'_>) -> Vec<(String, super::roam_ui::BootBadge)> {
+    if ctx.ui_visible(PANEL) != Some(true) {
+        return Vec::new();
+    }
+    let Some(board) = with(|p| p.rows.clone()).flatten() else {
+        return Vec::new();
+    };
+    let seed = shown_seed();
+    let tick = super::item_counts::shown_tick(ctx);
+    let mut out = Vec::new();
+    for (lane, cells) in board.iter().enumerate() {
+        for (side, cell) in cells.iter().enumerate() {
+            let Some(cell) = cell else { continue };
+            let Some(status) = crate::role_gear::shown_roam_status(seed, side, lane, tick) else {
+                continue;
+            };
+            for (slot, held) in cell.slots.iter().enumerate() {
+                let badge = held.key.as_deref().and_then(|key| {
+                    super::roam_ui::badge_for_boot(&status, key)
+                });
+                if let Some(badge) = badge {
+                    out.push((slot_path((side, lane, slot)), badge));
+                }
+            }
+        }
+    }
+    out
 }

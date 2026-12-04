@@ -863,13 +863,6 @@ unsafe extern "C" fn cap_spawn(saved: *mut u64, _e: usize) -> u64 {
         let champ_cow =
             String::from_utf8_lossy(std::slice::from_raw_parts(cptr as *const u8, clen));
         let champ: &str = champ_cow.as_ref();
-        // Every athlete, pins or not, while a lane or 5v5 test is on: this is
-        // how the buy detour tells the test's match from the league fixtures
-        // simulating alongside it.
-        crate::build_config::note_test_spawn(
-            safe_read_u64(provider as usize + O_PROVIDER_SEED).unwrap_or(0),
-            champ,
-        );
         // Before any pin is looked up: the lane every lookup below resolves in,
         // and (3) whose builds they read, by athlete id in my roster (in
         // multiplayer, or another player's): the sim has no team id, so
@@ -1033,8 +1026,14 @@ unsafe fn spawn_note_lineup(game: usize, athlete: usize) {
     ) else {
         return;
     };
-    crate::route_choice::note_spawn(seed, side, &String::from_utf8_lossy(&name[..len]));
     let champion=String::from_utf8_lossy(&name[..len]);
+    crate::route_choice::note_spawn(seed, side, &champion);
+    // A training fixture is identified by its complete native lineup before
+    // its first purchase, under either build ownership setting.
+    crate::build_config::note_test_spawn(seed, &champion);
+    if crate::build_config::is_test_match(seed) {
+        crate::jungle_mode::match_start(seed, true);
+    }
     let (owner,_scope)=take_pin_owner(athlete);
     let choice=if !crate::build_config::own_team_only_enabled() || owner.is_some() || crate::build_config::is_test_match(seed) { crate::build_config::gear_for(&champion,athlete_lane(athlete).unwrap_or_default()) } else {crate::role_gear::Choice::disabled()};
     crate::role_gear::seat(seed,side as usize,&champion,athlete_lane(athlete).unwrap_or_default(),choice);
@@ -2029,7 +2028,7 @@ unsafe fn extra_slot_boots(
 ) -> Option<u64> {
     let role=crate::build_config::role_for_champion(champ);
     let gear=if designate {crate::build_config::gear_for(champ,role)} else {crate::role_gear::Choice::shared_default()};
-    if !(crate::build_config::smart_boots_enabled() || crate::role_gear::wants_roam_boots(role,gear))
+    if !(crate::build_config::smart_boots_enabled() || crate::role_gear::wants_roam_boots(role,gear) || crate::jungle_order::wants_boots(role, gear))
         || taken.iter().any(|&index| buy_is_boots(ctx, index))
     {
         return None;
@@ -2139,7 +2138,8 @@ unsafe fn auto_extra_pick(
     // Rule 6 too: these slots are past the first two, where an early item
     // goes (supports are exempt).
     let allowed = |candidate: &str| {
-        (gear.jungle!=crate::role_gear::Jungle::None || !crate::role_gear::is_jungle_key(candidate))
+        crate::jungle_mode::current().allows(candidate)
+            && (gear.jungle!=crate::role_gear::Jungle::None || !crate::role_gear::is_jungle_key(candidate))
             && suits.rejects(candidate).is_none()
             && budget.rejects(candidate).is_none()
             && fit.fits_slot(candidate, si)
@@ -2172,7 +2172,8 @@ unsafe fn auto_extra_pick(
         .or_else(|| {
             pick_candidate(ctx, u64::MAX, &spoken, champ, |candidate| {
                 !(fit.off_role_jungle_item(candidate) || rule_fit.skips_starter(candidate))
-                    && (gear.jungle!=crate::role_gear::Jungle::None || !crate::role_gear::is_jungle_key(candidate))
+                    && crate::jungle_mode::current().allows(candidate)
+            && (gear.jungle!=crate::role_gear::Jungle::None || !crate::role_gear::is_jungle_key(candidate))
             })
             .inspect(|_| picked_by("last resort, no rule held"))
         })
@@ -2551,7 +2552,8 @@ unsafe fn buy_inputs(
         | mine << 3
         | (crate::build_config::own_team_only_enabled() as u64) << 5
         | (crate::build_config::smart_boots_enabled() as u64) << 6
-        | (crate::item_tiers::rule().code() as u64) << 7;
+        | (crate::item_tiers::rule().code() as u64) << 7
+        | (crate::jungle_mode::current().code() as u64) << 9;
     let fixed: [u64; BUY_INPUT_FIXED] = [
         seed,
         read(O_ATHLETE_ID)?,
@@ -2799,6 +2801,7 @@ unsafe extern "C" fn buy_replace_ctx(saved: *mut u64, rsp_entry: usize) -> u64 {
         // [`BuyInputs`]. A call whose inputs match the last call that changed
         // nothing passes through.
         probe.set(crate::perf::Section::BuyMemoHit);
+        let _jungle = crate::jungle_mode::scope(seed_r9);
         let memo_inputs = buy_inputs(athlete, rsp_entry, seed_r9, is_live);
         if memo_inputs.is_none() {
             crate::perf::count(crate::perf::Section::BuyUnmemoizable);
@@ -3168,10 +3171,13 @@ unsafe extern "C" fn buy_replace_ctx(saved: *mut u64, rsp_entry: usize) -> u64 {
             crate::item_tiers::Rule::AllRadiants => {}
             crate::item_tiers::Rule::FirstItemRadiant => {
                 TIERS_RULED.store(true, Ordering::Relaxed);
+                let boots_first = athlete_lane(athlete).is_some_and(|role| crate::jungle_mode::current().applies(role))
+                    && read_build(athlete).and_then(|(_, build)| build.first().copied())
+                        .is_some_and(|first| buy_is_boots(tiers_ctx, first));
                 retier_unstarted(
                     tiers_ctx,
                     athlete,
-                    owned.max(1),
+                    owned.max(1 + u64::from(boots_first)),
                     crate::item_tiers::legendary_of,
                 );
             }
@@ -3896,6 +3902,7 @@ unsafe fn route_better(
     let champion = &name[..len];
     let lane = athlete_lane(athlete);
     let (seed, reached) = crate::route_choice::seat(athlete);
+    let _jungle = crate::jungle_mode::scope(seed);
     // Whose row the component focus is read from (`route_answer`).
     let (_, _owner_scope) = take_pin_owner(athlete);
     let ask = RouteAsk {
@@ -4045,14 +4052,19 @@ unsafe fn route_answer(
             best: Vec::new(),
         });
     }
-    // A jungle starter is a jungler's first buy, whatever the stats say.
+    // The role gear's starter takes precedence over component stat scoring.
     if ask.from == u64::MAX {
+        let prefer_boots = lane.is_some_and(|role| crate::jungle_mode::current().applies(role))
+            && catalog_name_in(catalog, catalog_len, target)
+                .is_some_and(|key| crate::role_gear::is_completed_boot(&key));
         let starters: Vec<u64> = candidates
             .iter()
             .copied()
             .filter(|&c| {
                 catalog_name_in(catalog, catalog_len, c)
-                    .is_some_and(|key| crate::route_choice::is_jungle_starter(&key))
+                    .is_some_and(|key| {
+                        if prefer_boots { key == "boots" } else { crate::route_choice::is_jungle_starter(&key) }
+                    })
             })
             .collect();
         if !starters.is_empty() && starters.len() < candidates.len() {

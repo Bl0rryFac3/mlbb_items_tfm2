@@ -330,6 +330,10 @@ pub(crate) fn item_description_revision() -> (u64, u64) {
 }
 
 pub(crate) fn balance_revision() -> String {
+    balance_revision_for_mode(crate::jungle_mode::current())
+}
+
+pub(crate) fn balance_revision_for_mode(mode: crate::jungle_mode::Mode) -> String {
     // Keep the RC31 fingerprint for UI-only releases. Bump this when the
     // shipped item defaults or combat rules change.
     const BALANCE_BASELINE: &str = "0.7.0-rc.31";
@@ -340,7 +344,12 @@ pub(crate) fn balance_revision() -> String {
     data.extend(flat);
     data.extend(passive);
     data.extend(ordering);
-    format!("{:016x}", balance_hash(&data))
+    let revision = balance_hash(&data);
+    if mode == crate::jungle_mode::Mode::Retribution {
+        format!("retribution-v1-{revision:016x}")
+    } else {
+        format!("{revision:016x}")
+    }
 }
 
 // The queue as `state` has it, for a save just read or left.

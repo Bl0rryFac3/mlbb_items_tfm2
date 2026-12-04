@@ -331,7 +331,9 @@ impl StableMatchHook for EndOfMatchItems {
                     rosters.remove(&oldest);
                 }
             }
-            rosters.insert(seed, Roster { champions: roster, balance: Some(crate::patches::balance_revision()) });
+            let mode = crate::role_gear::match_mode(sim);
+            let balance = crate::patches::balance_revision_for_mode(mode);
+            rosters.insert(seed, Roster { champions: roster, balance: Some(balance) });
         }
     }
 
@@ -390,7 +392,8 @@ impl StableMatchHook for EndOfMatchItems {
         let fixture = sim.sim_origin().and_then(Fixture::of);
 
         // A live change during this simulation makes its exact balance unknown.
-        let balance = roster.balance.filter(|start| *start == crate::patches::balance_revision());
+        let mode = crate::role_gear::match_mode(sim);
+        let balance = roster.balance.filter(|start| *start == crate::patches::balance_revision_for_mode(mode));
         let _ = with_queue(|queue| {
             queue.by_seed.insert(seed, Capture { players, balance });
             if let Some(fixture) = fixture {

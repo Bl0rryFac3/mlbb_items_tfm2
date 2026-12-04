@@ -721,7 +721,8 @@ fn pins() -> Option<Arc<PinSnapshot>> {
 // [`lane_for_champion`]).
 pub fn has_pins(champion: &str) -> bool {
     let (role, known) = lane_for_champion(champion);
-    if crate::role_gear::wants_roam_boots(role,gear_for(champion,role)) {return true;}
+    let gear = gear_for(champion, role);
+    if crate::role_gear::wants_roam_boots(role, gear) || crate::jungle_order::wants_boots(role, gear) {return true;}
     pins().is_some_and(|pins| {
         pin_entry(&pins, champion, role, known).is_some_and(|build| build.iter().any(Option::is_some))
             || pin_key(&pins,champion,role,known).is_some_and(|key|pins.gear.contains_key(key))
@@ -1078,7 +1079,7 @@ pub fn pinned_key_raw(champion: &str, slot: usize) -> Option<String> {
     let raw=pins().and_then(|pins|pin_entry(&pins,champion,role,known).cloned()).unwrap_or_default();
     let row=crate::role_gear::roaming_first_row(champion,role,gear_for(champion,role),&raw);
     let key=row.get(slot)?.clone()?;
-    crate::mlbb::active_key(&key).then_some(key)
+    (crate::mlbb::active_key(&key) && crate::jungle_mode::current().allows(&key)).then_some(key)
 }
 
 // The pinned item for one slot, normalized as [`resolve_key`] does: `mythical_`
@@ -1196,7 +1197,7 @@ pub fn build_for_champion(
 ) -> Option<MergedBuild> {
     let raw=build_entry(config,champion,role);
     let choice=gear_for(champion,role);
-    if raw.is_none() && !crate::role_gear::wants_roam_boots(role,choice) {return None;}
+    if raw.is_none() && !crate::role_gear::wants_roam_boots(role,choice) && !crate::jungle_order::wants_boots(role, choice) {return None;}
     let row=crate::role_gear::roaming_first_row(champion,role,choice,raw.map(Vec::as_slice).unwrap_or(&[]));
     Some(merge_pin_row(&row,resolve,ai_build))
 }

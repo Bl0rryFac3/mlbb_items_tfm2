@@ -70,6 +70,16 @@ impl ChampionResults {
         self.games += games;
         self.wins += wins;
     }
+    pub(super) fn subtract(&mut self, item: &str, games: u32, wins: u32) {
+        if let Some(entry) = self.items.get_mut(item) {
+            let games = games.min(entry.0);
+            let wins = wins.min(entry.1);
+            entry.0 -= games;
+            entry.1 -= wins;
+            self.games = self.games.saturating_sub(games);
+            self.wins = self.wins.saturating_sub(wins);
+        }
+    }
 }
 
 // Champion key -> results.
@@ -77,6 +87,7 @@ pub(crate) type Table = HashMap<String, ChampionResults>;
 
 // The table as of the last fold or load.
 static PUBLISHED: Mutex<Option<Arc<Table>>> = Mutex::new(None);
+static RETRIBUTION: Mutex<Option<Arc<Table>>> = Mutex::new(None);
 
 // Canonical lineup -> the table it was first asked with.
 static FROZEN: Mutex<Option<HashMap<String, Arc<Table>>>> = Mutex::new(None);
@@ -102,7 +113,8 @@ pub(crate) struct WireChampion {
 pub(crate) type Wire = Vec<WireChampion>;
 
 // Replaces the table; from the folds and the save's load.
-pub(crate) fn publish(table: Table) {
+pub(crate) fn publish(table: Table, retribution: Table) {
+    *RETRIBUTION.lock().unwrap_or_else(|e| e.into_inner()) = Some(Arc::new(retribution));
     let mut guard = PUBLISHED.lock().unwrap_or_else(|e| e.into_inner());
     *guard = Some(Arc::new(table));
 }
@@ -110,6 +122,7 @@ pub(crate) fn publish(table: Table) {
 // Drops the table and every frozen lineup: another save's numbers, and its
 // matches, are not this one's.
 pub(crate) fn forget() {
+    *RETRIBUTION.lock().unwrap_or_else(|e| e.into_inner()) = None;
     *PUBLISHED.lock().unwrap_or_else(|e| e.into_inner()) = None;
     *FROZEN.lock().unwrap_or_else(|e| e.into_inner()) = None;
 }
@@ -119,6 +132,9 @@ pub(crate) fn forget() {
 fn published() -> Option<Arc<Table>> {
     if let Some(HostTable(host)) = &*HOST.lock().unwrap_or_else(|e| e.into_inner()) {
         return host.clone();
+    }
+    if crate::jungle_mode::current() == crate::jungle_mode::Mode::Retribution {
+        return RETRIBUTION.lock().unwrap_or_else(|e| e.into_inner()).clone();
     }
     PUBLISHED
         .lock()
@@ -212,10 +228,11 @@ pub(crate) fn for_lineup(side: &[&str], other: &[&str]) -> Option<Arc<Table>> {
         return None;
     }
     let (a, b) = (side.join(","), other.join(","));
+    let mode = crate::jungle_mode::current().code();
     let key = if a <= b {
-        format!("{a}|{b}")
+        format!("{mode}|{a}|{b}")
     } else {
-        format!("{b}|{a}")
+        format!("{mode}|{b}|{a}")
     };
     let mut guard = FROZEN.lock().unwrap_or_else(|e| e.into_inner());
     let frozen = guard.get_or_insert_with(HashMap::new);

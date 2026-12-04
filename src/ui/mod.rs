@@ -14,6 +14,7 @@ mod name_search;
 mod options_dialog;
 pub(crate) mod options_row;
 mod first_slot_options;
+mod jungle_options;
 pub(crate) mod build_stats;
 pub(crate) mod patch_settings;
 pub(crate) mod solo_rank_ui;

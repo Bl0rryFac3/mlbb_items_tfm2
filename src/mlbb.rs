@@ -27,6 +27,8 @@ struct Spec {
     category: String,
     #[serde(default)]
     legacy: bool,
+    #[serde(default)]
+    restored_legacy: bool,
 }
 fn specs() -> &'static [Spec] {
     static SPECS: OnceLock<Vec<Spec>> = OnceLock::new();
@@ -39,6 +41,11 @@ pub(crate) fn catalog_rows() -> impl Iterator<Item = (&'static str, &'static str
     specs().iter().map(|spec| (
         spec.key.as_str(), spec.category.as_str(), spec.tier + 1, spec.legacy, spec.mythical,
     ))
+}
+
+pub(crate) fn legacy_label(key: &str) -> bool {
+    let base = key.strip_prefix("mythical_").unwrap_or(key);
+    specs().iter().any(|spec| spec.key == base && (spec.legacy || spec.restored_legacy))
 }
 
 pub(crate) fn catalog_recipe(key: &str) -> Option<(Vec<&'static str>, Vec<&'static str>)> {

@@ -1,7 +1,7 @@
 //! Presentation-only stock filtering. Registry IDs and saved inventories stay intact.
 //! In Game Info and the Builds popup, the catalog keeps native selection and
 //! headers. The mod owns the scrollable body for an MLBB item while it is mounted.
-use mod_api_stable::StableClient;
+use mod_api_stable::{StableClient, UiEventKindV1};
 use std::sync::{
     atomic::{AtomicU32, Ordering},
     Mutex,
@@ -105,6 +105,36 @@ fn discover(ui: &impl CatalogUi) -> Vec<String> {
 pub(crate) const RECIPE_PANE: &str = "mlbb_recipe_detail";
 const NATIVE_DETAIL: [&str; 3] = ["desc", "sub_items_section", "upper_items_section"];
 const LINE_H: u32 = 24;
+const SEARCH_BAR: &str = "mlbb_item_search";
+const DETAIL_EMPTY: &str = "mlbb_detail_empty";
+
+pub(super) fn matches_item(key: &str, name: &str, query: &str) -> bool {
+    let name = name.to_lowercase();
+    query.split_whitespace().all(|word| {
+        let word = word.to_lowercase();
+        match word.as_str() {
+            "legacy" => crate::mlbb::legacy_label(key),
+            "eligible" => crate::jungle_mode::current().allows(key),
+            _ => name.contains(&word) || key.contains(&word),
+        }
+    })
+}
+
+fn legacy_filter(ctx: &mut StableClient<'_>) {
+    let Some(event) = ctx.ui_current_event() else { return };
+    if !matches!(event.kind, Some(UiEventKindV1::Click) | None) {
+        return;
+    }
+    let Some(bar) = event.path.strip_suffix(".legacy") else { return };
+    let query = format!("{bar}.query");
+    let before = ctx.ui_text_edit_text(&query).unwrap_or_default();
+    let toggled = if before.split_whitespace().any(|word| word.eq_ignore_ascii_case("legacy")) {
+        before.split_whitespace().filter(|word| !word.eq_ignore_ascii_case("legacy")).collect::<Vec<_>>().join(" ")
+    } else {
+        format!("{} legacy", before.trim()).trim().to_owned()
+    };
+    ctx.ui_set_text_edit_text(&query, &toggled);
+}
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 struct Viewport {
@@ -155,9 +185,24 @@ impl Detail {
         let rows = [previous, next].map(|keys| {
             keys.into_iter().map(|key| (key, super::item_spend::step_price(key))).collect()
         });
-        let effect = crate::patches::text::option_now(key)
+        let mut effect = crate::patches::text::option_now(key)
             .or_else(|| crate::patches::text::base_option(key).map(str::to_owned))
             .unwrap_or_default().trim().to_owned();
+        let mode = crate::jungle_mode::current();
+        let mut notes = Vec::new();
+        if crate::mlbb::legacy_label(key) {
+            notes.push("<#d8b677ff>Legacy<>");
+        }
+        if !mode.allows(key) {
+            notes.push("Classic Jungle only");
+        }
+        if mode == crate::jungle_mode::Mode::Retribution && crate::smart_builds::is_boots(key) {
+            notes.push("Jungle · Boots enable neutral Retribution. Finish boots and earn 5 kills or assists to unlock Ice, Flame, or Bloody against heroes.");
+        }
+        if !notes.is_empty() {
+            effect = format!("{}
+{}", notes.join(" · "), effect).trim().into();
+        }
         Some(Self {
             key: key.to_owned(), width, rows, effect,
             stats: super::match_builds::catalog_stat_lines(key),
@@ -171,9 +216,13 @@ struct RecipePane {
     visible_before: Option<[Option<bool>; 3]>,
     viewport: Option<Viewport>,
     alternate: bool,
-    appearance: Option<((u64, u64), String)>,
+    appearance: Option<((u64, u64), String, u8)>,
     card_count: Option<usize>,
     stock: Vec<String>,
+    cards: Vec<(String, String, String)>,
+    filtered: Vec<String>,
+    query: String,
+    header_before: Option<Vec<(String, bool)>>,
 }
 
 // 0.7.3 reports the label's allotted content rectangle, not its rendered text
@@ -306,6 +355,43 @@ fn selection(ctx: &StableClient<'_>, path: &str) -> Option<String> {
     crate::patches::text::texts().key_of_name(&label).map(str::to_owned)
 }
 
+fn prepare_search(ctx: &mut StableClient<'_>, contents: &str) -> Option<String> {
+    let data = contents.strip_suffix(".item_list.contents")?;
+    let bar = format!("{data}.{SEARCH_BAR}");
+    if !ctx.ui_exists(&bar) {
+        let parent = ctx.ui_node_rect(data)?;
+        let path = format!("{data}.item_list");
+        let (x, y, width, height) = ctx.ui_node_rect(&path)?;
+        if width < 250.0 || height < 160.0 {
+            return None;
+        }
+        let x = (x - parent.0).max(0.0);
+        let y = (y - parent.1).max(0.0);
+        let input_width = width - 137.0;
+        let button_x = width - 127.0;
+        let style = super::button_text("Legacy", 14, false);
+        let source = format!(r#"{SEARCH_BAR}:empty {{
+            x:{x:.0}px; y:{y:.0}px; width:{width:.0}px; height:36px;
+            #query:text_edit {{
+                @"asset/base/style/main#text_edit";
+                width:{input_width:.0}px; height:34px; size:15; align_y:Center;
+                padding:{{ left:12px; right:10px; top:4px; bottom:4px; }}
+                placeholder:"Search items"; max_length:70;
+            }}
+            #legacy:color_icon_button {{
+                @"asset/base/style/main#tertiary_button";
+                x:{button_x:.0}px; width:115px; height:34px; {style}
+            }}
+        }}"#);
+        if !ctx.ui_spawn_source(data, &source) {
+            return None;
+        }
+        ctx.ui_set_properties(&path, &format!("y:{:.0}px; height:{:.0}px;", y + 44.0, height - 44.0));
+        ctx.ui_register_path_events(&format!("{bar}.legacy"), legacy_filter);
+    }
+    Some(bar)
+}
+
 impl RecipePane {
     fn restore(&mut self, ctx: &mut StableClient<'_>, detail: &str, pane: &str) {
         if self.viewport.take().is_some() && ctx.ui_exists(pane) {
@@ -328,9 +414,40 @@ impl RecipePane {
             return;
         }
         let count = ctx.ui_child_count(contents);
-        if rescan || self.card_count != count {
+        let search = prepare_search(ctx, contents);
+        let query = search.as_ref().and_then(|bar| ctx.ui_text_edit_text(&format!("{bar}.query"))).unwrap_or_default();
+        let rebuilt = self.card_count != count;
+        if rescan || rebuilt {
             self.stock = stock_cards(ctx, contents);
             self.card_count = count;
+        }
+        if rebuilt || (!query.is_empty() && self.cards.is_empty()) {
+            self.cards = ctx.ui_child_names(contents).into_iter().filter_map(|child| {
+                let path = format!("{contents}.{child}");
+                let name = ["name", "name_bg.name"].into_iter().find_map(|node| ctx.ui_text(&format!("{path}.{node}")));
+                let key = if crate::mlbb::catalog_recipe(&child).is_some() {
+                    child
+                } else {
+                    ["name", "name_bg.name"].into_iter().find_map(|node| selection(ctx, &format!("{path}.{node}")))?
+                };
+                (crate::mlbb::catalog_recipe(&key).is_some()).then(|| (path, key, name.unwrap_or_default()))
+            }).collect();
+        }
+        if query != self.query || rebuilt {
+            self.query = query;
+            self.filtered.clear();
+            for (path, key, name) in &self.cards {
+                let show = matches_item(key, name, &self.query);
+                ctx.ui_set_visible(path, show);
+                if !show {
+                    self.filtered.push(path.clone());
+                }
+            }
+        }
+        for path in &self.filtered {
+            if ctx.ui_visible(path) != Some(false) {
+                ctx.ui_set_visible(path, false);
+            }
         }
         for path in &self.stock {
             if ctx.ui_visible(path) != Some(false) {
@@ -386,6 +503,40 @@ impl RecipePane {
         true
     }
 
+    fn blank_detail(&mut self, ctx: &mut StableClient<'_>, detail: &str, hide: bool) {
+        let empty = format!("{detail}.{DETAIL_EMPTY}");
+        if hide {
+            let before = self.header_before.get_or_insert_with(|| {
+                ctx.ui_child_names(detail).into_iter().filter_map(|child| {
+                    if matches!(child.as_str(), DETAIL_EMPTY | RECIPE_PANE | "bg" | "background")
+                        || NATIVE_DETAIL.contains(&child.as_str())
+                    {
+                        return None;
+                    }
+                    let path = format!("{detail}.{child}");
+                    ctx.ui_visible(&path).map(|visible| (path, visible))
+                }).collect()
+            });
+            for (path, _) in before {
+                if ctx.ui_visible(path) == Some(true) {
+                    ctx.ui_set_visible(path, false);
+                }
+            }
+            if !ctx.ui_exists(&empty) {
+                ctx.ui_spawn_source(detail, &format!(r#"{DETAIL_EMPTY}:label {{
+                    @"asset/base/style/main#label"; x:20px; y:42px; width:420px; height:32px;
+                    size:16; text:"Select an item to see its details."; ignore_event:true;
+                }}"#));
+            }
+            self.suppress_native(ctx, detail);
+        } else if let Some(before) = self.header_before.take() {
+            for (path, visible) in before {
+                ctx.ui_set_visible(&path, visible);
+            }
+            ctx.ui_remove_node(&empty);
+        }
+    }
+
     fn sync(&mut self, ctx: &mut StableClient<'_>, contents: &str, refresh: bool) {
         let Some(data) = contents.strip_suffix(".item_list.contents") else { return };
         let detail = format!("{data}.item_detail");
@@ -406,11 +557,15 @@ impl RecipePane {
             self.restore(ctx, &detail, &pane);
             return;
         };
-        let changed = self.selected.as_ref().is_none_or(|selected| selected.key != key);
-        if changed && crate::mlbb::catalog_recipe(&key).is_none() {
+        if crate::mlbb::catalog_recipe(&key).is_none()
+            || self.cards.iter().any(|(path, candidate, _)| candidate == &key && self.filtered.contains(path))
+        {
             self.restore(ctx, &detail, &pane);
+            self.blank_detail(ctx, &detail, true);
             return;
         }
+        self.blank_detail(ctx, &detail, false);
+        let changed = self.selected.as_ref().is_none_or(|selected| selected.key != key);
         if changed || refresh {
             let Some(view) = Viewport::read(ctx, &detail) else {
                 self.restore(ctx, &detail, &pane);
@@ -419,6 +574,7 @@ impl RecipePane {
             let appearance = (
                 crate::patches::item_description_revision(),
                 crate::patches::text::game_language(),
+                crate::jungle_mode::current().code(),
             );
             if changed || self.viewport != Some(view) || self.appearance.as_ref() != Some(&appearance) {
                 let Some(model) = Detail::read(&key, view.width) else {

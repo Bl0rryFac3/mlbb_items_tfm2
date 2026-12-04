@@ -1,63 +1,52 @@
-# MLBB Items v1.6.0
+# MLBB Items v1.7.0
 
-MLBB Items is an unofficial Windows mod for **Teamfight Manager 2 v0.7.4**. It brings in equipment from Mobile Legends: Bang Bang, lets you plan six-slot builds for each champion, and adds item effects you can see during matches.
+MLBB Items brings Mobile Legends equipment to **Teamfight Manager 2 v0.7.4** on Windows. Plan six-slot builds, adjust item stats and passives, and choose how junglers gear up in your career.
 
-## Installation
+## Install or update
 
-1. Close the game and back up your save and any MLBB Items presets you want to keep.
-2. Disable Riot Items and move your old `mlbb_items` folder out of the game’s `mods` folder. Download `MLBB_Items_TFM2_0.7.4_v1.6.0_Windows.zip` from Releases and extract it so you have `mods/mlbb_items/mod.mod_info`.
-3. Start the game, enable **MLBB Items**, and restart the game.
-4. If items are missing in a new career, save, return to the title screen, and reload until the **Mods** column shows **Match**.
+1. Download `MLBB_Items_TFM2_0.7.4_v1.7.0_Windows.zip` from [GitHub Releases](https://github.com/Bl0rryFac3/mlbb_items_tfm2/releases).
+2. Close the game and back up your save and any MLBB Items presets you want to keep.
+3. Move your old `mlbb_items` folder out of `mods`, then extract the ZIP so you have `mods/mlbb_items/mod.mod_info`.
+4. Start the game, disable Riot Items, enable **MLBB Items**, and restart. If items are missing when you open a career, save it, return to the title screen, and load it again. The **Mods** column should show **Match**.
 
-## Equipment and match effects
+## Choose a jungle mode
 
-**Game Info → Item Info** shows item stats, passives, and upgrade paths. Forged components offer alternate recipes, and Mythical equipment has a purple icon frame. Use **Options → Competition → Item Rules** to pick how many Mythical items builds can use.
+Open **Options → Competition → Jungle Equipment**. Your choice applies from the next match.
 
-![Item Info showing an item passive and its recipes](docs/screenshots/item-info.png)
+- **Classic Jungle** uses Hunter’s Knife and its upgrades, Star Shard, Raptor Machete, and Beast Killer. This is the default for existing careers and the mode used in multiplayer.
+- **Boots + Retribution** gives junglers an automatic finishing hit against low-health neutral monsters once they buy Boots. Finish the boots and earn five monster kills, hero kills, or hero assists to unlock Retribution against heroes.
 
-*Item Info shows what the item does, what it builds from, and what it can upgrade into.*
+![Competition options with Boots + Retribution selected](docs/screenshots/jungle-equipment.png)
 
-Item effects appear during matches and replays. Watch for Thunder Belt’s ground crack, Sky Piercer’s strike, Queen’s Wings opening behind the wearer, and the frost around a champion slowed by Ice Queen Wand.
+In **Tactics → Builds**, pick a jungler’s blessing, leave it on **Auto**, or choose **None**. Ice steals Movement Speed, Flame steals Attack and Ability Power, and Bloody drains health. Look for a blue snowflake, orange flame, or pink drop in the corner of the boot icon. Hover the boots during a match to see unlock progress and cooldown.
 
-![Item effects on a champion during a Teamfight Manager 2 match](docs/screenshots/match-effects.png)
+![Ice and Bloody badges on the junglers’ starter Boots](docs/screenshots/retribution-boots.png)
 
-*Lightning Truncheon’s crossed bolt in a match replay.*
+The badge carries over to upgraded boots. [Flame Retribution on Demon Shoes](docs/screenshots/flame-retribution-boots.png)
 
-## Builds and statistics
+## Plan builds and check results
 
-- **Builds** lets you pin up to six items per champion. Smart Builds fills open slots. Use **Force Jungle First** and **Force Roam Boots First** to prioritize role gear.
-- **Statistics → Build Stats** shows win rates, pick rates, and games by champion, role, and equipped item slot. Search active champions or open **Match History** to see recorded results for removed champions. Filter by patch, tier, or item balance.
-- **Build Planner** lets you compare your saved pins with a draft, see which items will take priority, and save alternatives for each champion and role. You can favorite plans and import or export your library.
+Pin up to six items per champion and role. Smart Builds fills open slots. **Force Jungle First** prioritizes the active jungle gear, while **Force Roam Boots First** prioritizes Support footwear. The **Build Planner** previews the first purchase and first completed item, flags skipped or moved pins, and lets you save alternate builds. Classic-only pins are available again when you switch back to Classic Jungle.
 
-![Build Stats showing Archer’s win rates, pick rates, and games by item slot](docs/screenshots/build-stats.png)
+![Build Planner showing the first purchase, equipment search, and a Classic-only pin](docs/screenshots/jungle-pin-warning.png)
 
-*Build Stats tracks the items champions actually finished matches with.*
+Open **Statistics → Build Stats** to see games, win rates, and pick rates by champion, role, and equipment slot. Filter by patch, item balance, or tier, or use **Match History** to look up recorded results from removed champions.
 
-![Build Planner showing active pins, a draft, and equipment choices](docs/screenshots/build-planner.png)
+![Build Stats showing recorded match data by item slot](docs/screenshots/build-stats.png)
 
-*The Build Planner previews your draft alongside the active build.*
+You can also set up [six-slot builds in a 5v5 Composition Test](docs/screenshots/training-jungle-builds.png).
 
-## Item settings
+## Browse and tune equipment
 
-Open **Options → Competition → Item Patcher Settings** to adjust item stats or open the **Passive Editor**. You can compare Base and Mythical items, change supported passive values, and see a colored preview before you apply them. Passive settings are saved per career. Clock of Destiny, Thunder Belt, and Twilight Armor also have historical variants to try.
+Open **Game Info → Item Info** for stats, passives, and recipes. Use **Legacy** to browse older equipment or check whether a jungle item requires Classic mode. Forged components give you alternate recipe routes. Mythical items have purple frames, and you can set how many a build can use under **Options → Competition → Item Rules**.
+
+![Legacy filter in Item Info showing Hunter’s Knife and its upgrade paths](docs/screenshots/jungle-legacy-filter.png)
+
+Open **Options → Competition → Item Patcher Settings** to adjust stats or edit supported passive values for your career. The **Passive Editor** shows a colored preview before you apply a change. During matches and replays, look for effects such as Sky Piercer’s strike, Thunder Belt’s ground crack, and Ice Queen Wand’s frost around the target’s feet.
 
 ![Passive Editor showing editable values and a colored preview](docs/screenshots/passive-editor.png)
 
-*Preview the passive description as you adjust its values.*
-
-## Role gear
-
-- **Jungle gear** starts with Hunter’s Knife and can lead to Star Shard, Raptor Machete, or Beast Killer. Choose a branch in **Builds**, leave it on **Auto**, or select **None**.
-- **Roaming blessings** are available on completed Support boots. Favor, Encourage, Dire Hit, and Conceal use the same slot as the boots.
-
-<details>
-<summary>Finished combat items and upgraded boots</summary>
-
-**Combat items** · Antique Cuirass, Beast Killer, Berserker's Fury, Blade Armor, Blade of Despair, Blade of the Heptaseas, Blood Wings, Bloodlust Axe, Bloodthirsty King, Brute Force Breastplate, Calamity Reaper, Chastise Pauldron, Clock of Destiny, Concentrated Energy, Corrosion Scythe, Cursed Helmet, Demon Hunter Sword, Divine Glaive, Dominance Ice, Enchanted Talisman, Endless Battle, Feather of Heaven, Flask of the Oasis, Fleeting Time, Genius Wand, Glowing Wand, Golden Staff, Great Dragon Spear, Guardian Helmet, Haas' Claws, Holy Crystal, Hunter Strike, Ice Force, Ice Queen Wand, Immortality, Legacy Windtalker, Lightning Truncheon, Malefic Gun, Malefic Roar, Oracle, Queen's Wings, Radiant Armor, Raptor Machete, Rose Gold Meteor, Scarlet Phantom, Sea Halberd, Shadow Twinblades, Sky Piercer, Star Shard, Starlium Scythe, Thunder Belt, Valkyrie's Shield, War Axe, Wind of Nature, Windtalker, Winter Crown, Wishing Lantern.
-
-**Boots** · Arcane Boots, Demon Shoes, Magic Shoes, Rapid Boots, Swift Boots, Tough Boots, Warrior Boots.
-
-</details>
+[Lightning Truncheon in a match replay](docs/screenshots/match-effects.png)
 
 ## Credits
 

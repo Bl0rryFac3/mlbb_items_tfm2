@@ -359,7 +359,14 @@ fn publish(agg: &Aggregate) {
             }
         }
     }
-    win_rates::publish(table);
+    let mut retribution = win_rates::Table::new();
+    for ((champion, key), count) in agg.builds.retribution_totals() {
+        if let Some(results) = table.get_mut(&champion) {
+            results.subtract(&key, count.games, count.wins);
+        }
+        retribution.entry(champion).or_default().add(&key, count.games, count.wins);
+    }
+    win_rates::publish(table, retribution);
 }
 
 // Matches folded since the game started.

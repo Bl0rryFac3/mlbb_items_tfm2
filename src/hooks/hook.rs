@@ -573,7 +573,7 @@ fn apply_native_builds(
         }
         let fit = crate::smart_builds::fit(champion, role);
         // No boots (rule 7) while the toggle is on "without boots".
-        let boots = (with_boots || crate::role_gear::wants_roam_boots(role,if shared_pins {build_config::gear_for(champion,role)} else {crate::role_gear::Choice::shared_default()}))
+        let boots = (with_boots || crate::role_gear::wants_roam_boots(role,if shared_pins {build_config::gear_for(champion,role)} else {crate::role_gear::Choice::shared_default()}) || crate::jungle_order::wants_boots(role,if shared_pins {build_config::gear_for(champion,role)} else {crate::role_gear::Choice::shared_default()}))
             .then(|| {
                 let boots_key = crate::smart_builds::boots_for(champion, role, &enemies);
                 build_config::remember_rule_boots(champion, boots_key);
@@ -702,7 +702,7 @@ fn enforce_smart_build(
         |index| {
             items
                 .get(index)
-                .is_some_and(|item| crate::mlbb::is_final_key(&item.key().to_string()) && (gear.jungle!=crate::role_gear::Jungle::None || !crate::role_gear::is_jungle_key(&item.key().to_string())))
+                .is_some_and(|item| crate::mlbb::is_final_key(&item.key().to_string()) && crate::jungle_mode::current().allows(&item.key().to_string()) && (gear.jungle!=crate::role_gear::Jungle::None || !crate::role_gear::is_jungle_key(&item.key().to_string())))
         },
     );
 }
