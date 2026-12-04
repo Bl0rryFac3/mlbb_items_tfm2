@@ -1,19 +1,21 @@
-# MLBB Items v1.8.0-rc.5
+# MLBB Items v1.8.0
 
 MLBB Items brings Mobile Legends equipment to **Teamfight Manager 2 v0.7.4** on Windows. Plan six-slot builds, adjust item stats and passives, and choose how junglers gear up in your career.
 
 ## Install or update
 
-1. Download the `MLBB_Items_TFM2_0.7.4_v1.8.0-rc.5_Windows.zip` test build.
+1. Download `MLBB_Items_TFM2_0.7.4_v1.8.0_Windows.zip` from the GitHub release.
 2. Close the game and back up your save and any MLBB Items presets you want to keep.
 3. Move your old `mlbb_items` folder out of `mods`, then extract the ZIP so you have `mods/mlbb_items/mod.mod_info`.
 4. Start the game, disable Riot Items, enable **MLBB Items**, and restart. If items are missing when you open a career, save it, return to the title screen, and load it again. The **Mods** column should show **Match**.
 
 ## Restored Legacy equipment
 
-Great Sword and Wild Sword open a route into Evil Hunter. Spirit Wheel builds into Soul Scroll, and the two share a Soul Steal counter. The update also restores Ancient Ghostatue, Wizard Boots, Boots of Tranquility, Disaster Truncheon, Iron Mask, and Courage Bulwark.
+Great Sword and Wild Sword open a route into Evil Hunter. Spirit Wheel builds into Soul Scroll, and the two share a Soul Steal counter. With the original item icons from the Mobile Legends wiki, the update also restores Ancient Ghostatue, Wizard Boots, Boots of Tranquility, Disaster Truncheon, Iron Mask, and Courage Bulwark.
 
 Search **Legacy** in Item Info or the build picker. Iron Mask’s assist gold requires a Support wearer. Wizard Boots and the mask line share one assist-gold cap. Both footwear choices can carry a jungle or roam blessing depending on the champion’s role.
+
+![Restored Legacy equipment in Item Info with the Spirit Wheel passive and Soul Scroll recipe](docs/screenshots/v1.8-legacy-items.png)
 
 ## Choose a jungle mode
 
@@ -28,7 +30,9 @@ In **Tactics → Builds**, pick a jungler’s blessing, leave it on **Auto**, or
 
 ![Ice and Bloody badges on the junglers’ starter Boots](docs/screenshots/retribution-boots.png)
 
-The badge carries over to upgraded boots. [Flame Retribution on Demon Shoes](docs/screenshots/flame-retribution-boots.png)
+The badge carries over to upgraded boots.
+
+![Wizard Boots showing the Flame Retribution badge and unlock progress during a match](docs/screenshots/v1.8-wizard-boots-retribution.png)
 
 ## Plan builds and check results
 
@@ -40,7 +44,9 @@ Open **Statistics → Build Stats** to see games, win rates, and pick rates by c
 
 ![Build Stats showing recorded match data by item slot](docs/screenshots/build-stats.png)
 
-You can also set up [six-slot builds in a 5v5 Composition Test](docs/screenshots/training-jungle-builds.png).
+In **Training → 5v5 Composition Test → Tactics → Builds**, set up six slots and check the first purchase or any blocked pins before starting the test.
+
+![Six-slot builds and first-purchase warnings in the Training editor](docs/screenshots/v1.8-training-builds.png)
 
 ## Browse and tune equipment
 
