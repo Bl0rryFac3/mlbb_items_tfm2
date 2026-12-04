@@ -18,4 +18,6 @@ This candidate starts from MLBB Items v1.7.0 for Teamfight Manager 2 v0.7.4. Pri
 
 Mythical versions are reserved for Soul Scroll, Ancient Ghostatue, and Disaster Truncheon. They use the existing stat scaling and share timers and counters with their Base versions. The economy boots and siege items use one finished tier.
 
+The eleven restored items use the original Mobile Legends: Bang Bang icons hosted by the wiki. The mod adds its Legacy and Mythical frames around that artwork. [Removed equipment archive](https://mobile-legends.fandom.com/wiki/Category:Removed_equipment)
+
 Verify catalog and recipes, Item Info, Item Patcher, Passive Editor, build search and pins, replay item names, and recorded results. Then check 5v5 Training and compare the editor with the v1.7.0 screenshot at both requested widths.
