@@ -735,6 +735,16 @@ impl Screen {
 }
 
 static SCREEN: Mutex<Option<Screen>> = Mutex::new(None);
+static TRAINING_SCREEN: Mutex<Option<Screen>> = Mutex::new(None);
+static TRAINING_REPLAY: AtomicBool = AtomicBool::new(false);
+
+pub(super) fn training_replay_requested() {
+    if let Ok(mut screen) = TRAINING_SCREEN.lock() {
+        *screen = None;
+    }
+    TRAINING_REPLAY.store(true, Ordering::Relaxed);
+    SOURCES.fetch_add(1, Ordering::Relaxed);
+}
 
 // Sim ticks between two looks at a simulation: twice a second.
 const SCREEN_EVERY: usize = 30;
@@ -760,29 +770,43 @@ pub(crate) fn on_match_tick(sim: &mut StableSim<'_>) {
         origin.map_or(1 << 31, |origin| 1u32 << origin.kind.min(30)),
         Ordering::Relaxed,
     );
-    let Some(origin) = origin else {
-        return;
-    };
-    if !matches!(
-        SimOriginKindV1::from_code(origin.kind),
+    let kind = origin.and_then(|origin| SimOriginKindV1::from_code(origin.kind));
+    let training = TRAINING_REPLAY.load(Ordering::Relaxed);
+    let client = matches!(
+        kind,
         Some(
             SimOriginKindV1::ClientMatchView
                 | SimOriginKindV1::ClientSpectate
                 | SimOriginKindV1::ClientReplay
         )
-    ) {
+    );
+    if !training && !client {
         return;
     }
+    let seed = if training {
+        crate::role_gear::simulation_seed(sim)
+    } else {
+        sim.seed()
+    };
+    let screen_slot = if training && build_config::is_test_match(seed) {
+        // The training replay can report an unknown origin on 0.7.4. It has
+        // its own roster once Watch Replay requests that simulation.
+        &TRAINING_SCREEN
+    } else if client {
+        &SCREEN
+    } else {
+        return;
+    };
 
-    let seed = sim.seed();
-    let known = SCREEN
+    let replay = origin.map_or(0, |origin| origin.replay_id);
+    let known = screen_slot
         .lock()
         .ok()
         .and_then(|screen| screen.clone())
         .filter(|screen| screen.seed == seed);
     if known
         .as_ref()
-        .is_some_and(|screen| screen.complete() && screen.replay == origin.replay_id)
+        .is_some_and(|screen| screen.complete() && screen.replay == replay)
     {
         return;
     }
@@ -790,14 +814,14 @@ pub(crate) fn on_match_tick(sim: &mut StableSim<'_>) {
     // a name must not have it start over twice a second for the whole match.
     let mut news = known
         .as_ref()
-        .is_none_or(|screen| screen.replay != origin.replay_id);
+        .is_none_or(|screen| screen.replay != replay);
     let mut screen = known.unwrap_or_else(|| Screen {
         seed,
-        replay: origin.replay_id,
+        replay,
         sides: Default::default(),
         seats: 0,
     });
-    screen.replay = origin.replay_id;
+    screen.replay = replay;
     let mut seats = 0;
     for index in 0..sim.player_count() {
         let Some(player) = sim.player_at(index) else {
@@ -835,7 +859,7 @@ pub(crate) fn on_match_tick(sim: &mut StableSim<'_>) {
     if !news {
         return;
     }
-    if let Ok(mut held) = SCREEN.lock() {
+    if let Ok(mut held) = screen_slot.lock() {
         *held = Some(screen);
     }
     SOURCES.fetch_add(1, Ordering::Relaxed);
@@ -1169,7 +1193,12 @@ fn champion_label(ctx: &StableClient<'_>, champion: &str) -> String {
 
 // The match on screen, or nothing while no champion of it is known.
 fn resolve(ctx: &StableClient<'_>) -> Option<Match> {
-    let screen = SCREEN.lock().ok().and_then(|screen| screen.clone());
+    let training = TRAINING_REPLAY.load(Ordering::Relaxed);
+    let screen_slot = if training { &TRAINING_SCREEN } else { &SCREEN };
+    let screen = screen_slot.lock().ok().and_then(|screen| screen.clone());
+    if training && screen.as_ref().is_none_or(|screen| screen.named() == 0) {
+        return None;
+    }
     let drafted = LINEUP.lock().ok().and_then(|lineup| lineup.clone());
     log("sources", || {
         format!(
@@ -1544,6 +1573,11 @@ pub(crate) fn sync(ctx: &mut StableClient<'_>) {
             }
             if let Ok(mut screen) = SCREEN.lock() {
                 *screen = None;
+            }
+            if TRAINING_REPLAY.swap(false, Ordering::Relaxed) {
+                if let Ok(mut screen) = TRAINING_SCREEN.lock() {
+                    *screen = None;
+                }
             }
             super::item_spend::clear();
             REGISTERED.forget();
@@ -2620,6 +2654,9 @@ fn show_tip(ctx: &mut StableClient<'_>, board: &Rows, target: Option<Spot>) {
 }
 
 pub(super) fn shown_seed() -> Option<u64> {
+    if TRAINING_REPLAY.load(Ordering::Relaxed) {
+        return TRAINING_SCREEN.lock().ok()?.as_ref().map(|screen| screen.seed);
+    }
     with(|p| p.game.as_ref().and_then(|g| g.seed))
         .flatten()
         .or_else(crate::tactics::rendered_seed)

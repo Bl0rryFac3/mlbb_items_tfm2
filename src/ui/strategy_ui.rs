@@ -1634,10 +1634,11 @@ fn refresh_champ(
     };
     let label = sanitize(&label);
     let hint = sanitize(&full);
+    let label_w = champ_w().saturating_sub(42);
     ctx.ui_set_properties(
         &champ_path(row),
         &format!(
-            "text: {{ font: \"asset/base/font/set/bold\"; text: \"{PLAIN_PAD}{label}\"; align_x: Left; align_y: Center; size: 14; color: {color}; }} hint: \"{hint}\";"
+            "text: {{ rect: {{ x: 10; y: 0; w: {label_w}; h: {COMBO_H}; }} font: \"asset/base/font/set/bold\"; text: \"{label}\"; align_x: Left; align_y: Center; fit_width: true; size: 14; color: {color}; }} hint: \"{hint}\";"
         ),
     );
 }
@@ -2792,6 +2793,17 @@ fn on_training_tab(ctx: &StableClient<'_>) -> bool {
         return true;
     };
     tab.to_ascii_lowercase().contains("train")
+}
+
+static TRAINING_REPLAY_BUTTON: super::Registered =
+    super::Registered::new(on_training_replay);
+
+fn on_training_replay(ctx: &mut StableClient<'_>) {
+    if ctx.ui_current_event().is_some_and(|event| {
+        event.kind.is_none() || event.kind == Some(UiEventKindV1::Click)
+    }) {
+        crate::match_builds::training_replay_requested();
+    }
 }
 
 // Breadth-first from the UI root for the node holding the composition test's
@@ -4112,6 +4124,12 @@ impl StableExtension for StrategyPicker {
         // below, which tears the editor down. Gated on visibility, since the
         // panel exists while the Training screen is loaded.
         if let Some(tactics) = resolve_comp_tactics(ctx) {
+            if let Some(popup) = tactics.strip_suffix(".tactics") {
+                let replay = format!("{popup}.summary.result.replay");
+                if ctx.ui_visible(&replay) == Some(true) {
+                    TRAINING_REPLAY_BUTTON.register(ctx, &replay);
+                }
+            }
             if ctx.ui_visible(&tactics).unwrap_or(false) {
                 comp_test_host(ctx, &tactics);
                 // After the line above, which points the paths at this host.
