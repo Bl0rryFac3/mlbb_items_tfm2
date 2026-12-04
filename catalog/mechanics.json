@@ -75,6 +75,15 @@
   "shadow_twinblades": "Assassination: After 5s without champion combat, the next basic attack against a hero deals 45 + 50% Magic Power bonus magic damage and slows by 50% for 1.5s.\nHybrid Lifesteal: Restore 4% of enemy HP damage dealt by direct basic and skill hits.",
   "ice_force": "Frost Strike: A basic attack on a hero slows their movement by 25% and reduces their Attack Speed by 15% for 1.5s. Cooldown: 3s.",
   "bloodthirsty_king": "Bloodlust: A hero kill or assist restores 12% maximum HP over 3s. Cooldown: 10s.",
+  "spirit_wheel": "Soul Steal: Gain 5 Soul stacks per champion kill and 3 per assist. Convert 15 stacks into 6 Magic Power, up to 12 bonus Magic Power. Death clears unconverted stacks. Shares progress with Soul Scroll.",
+  "soul_scroll": "Soul Steal: Gain 5 Soul stacks per champion kill and 3 per assist. Convert 15 stacks into 6 Magic Power, up to 18 bonus Magic Power. Death clears unconverted stacks. Shares progress with Spirit Wheel.",
+  "ancient_ghostatue": "Runner: After 5s without attacking or taking damage, gain 12% Movement Speed. When worn with Rapid Boots, use the stronger out-of-combat bonus.",
+  "wizard_boots": "Plunder: Gain 6 gold per champion assist. Shares a 48 gold match cap with Iron Mask and Courage Bulwark. Active Roam and jungle item income take priority.",
+  "boots_of_tranquility": "Bless: Gain 10% increased healing received. With Oracle, use the stronger healing bonus. Oracle still improves shields.",
+  "disaster_truncheon": "The Dead: Magic skill hits against champions reduce their Magic Resist by 8 for 3s. With Genius Wand, only the strongest reduction applies.",
+  "iron_mask": "Devotion: In the Support role, gain 4 gold per champion assist. Shares a 48 gold match cap with Wizard Boots and Courage Bulwark. Active Roam and jungle item income take priority.",
+  "courage_bulwark": "Devotion: In the Support role, gain 4 gold per champion assist. Shares a 48 gold match cap with Wizard Boots and Iron Mask. Active Roam and jungle item income take priority.\nBravery: Allies within 55 range gain 5% Attack and Magic Power. Encourage takes priority. At an enemy tower, nearby ally minions take 8% less damage.",
+  "evil_hunter": "Lifebane: Basic hits on champions reduce healing and new shields by 40% for 2s. Shares Lifebane with other anti-heal items.\nBuster: Basic attacks deal 8% more damage to enemy towers.",
   "vampire_mallet": "Lifesteal: Restore 8% of enemy HP damage dealt by direct basic hits.",
   "mystic_container": "Spell Vamp: Restore 8% of enemy HP damage dealt by direct skill hits."
 }

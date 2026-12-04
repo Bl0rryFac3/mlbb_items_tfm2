@@ -59,6 +59,8 @@ pub(crate) fn group(key: &str) -> Option<&'static str> {
         "scarlet_phantom" | "haas_claws" => Some("frenzy"),
         "elegant_gem" | "clock_of_destiny" => Some("gift"),
         "flask_of_the_oasis" => Some("blessing"),
+        "spirit_wheel" | "soul_scroll" => Some(crate::legacy_gear::SOUL_LINE),
+        "iron_mask" | "courage_bulwark" => Some("legacy_roam"),
         "hunters_knife"|"curse_sword"|"nimble_blade"|"pillager_axe"|"star_shard"|"raptor_machete"|"beast_killer" => Some("jungle"),
         _ => None,
     }
@@ -70,7 +72,8 @@ fn rank(key: &str) -> (usize, usize) {
             "curse_sword"|"nimble_blade"|"pillager_axe" => 1,
             "star_shard"|"raptor_machete"|"beast_killer" => 2,
             "swift_crossbow" | "magic_blade" | "dreadnaught_armor" | "molten_essence"
-            | "black_ice_shield" | "elegant_gem" | "legacy_windtalker" | "haas_claws" => 0,
+            | "black_ice_shield" | "elegant_gem" | "legacy_windtalker" | "haas_claws"
+            | "spirit_wheel" | "iron_mask" => 0,
             _ => 1,
         },
         key.starts_with("mythical_") as usize,
@@ -112,6 +115,24 @@ pub(super) fn shared_buff(
         value.attack_speed_mult = value.attack_speed_mult.max(old.attack_speed_mult);
     }
     crate::refresh_buff(ctx, entity, name, &value);
+}
+
+pub(super) fn strongest_buff(
+    ctx: &mut StableSim<'_>,
+    target: usize,
+    name: &str,
+    buff: BuffV1,
+    strength: impl Fn(&BuffV1) -> i32,
+) -> bool {
+    let stronger = ctx.get_entity(target).is_some_and(|entity| {
+        (0..entity.buff_count()).filter_map(|index| entity.buff_at(index))
+            .any(|old| old.name() == name && strength(&old) > strength(&buff))
+    });
+    if stronger {
+        return false;
+    }
+    crate::refresh_buff(ctx, target, name, &buff);
+    true
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -158,6 +179,10 @@ pub(super) fn unique(
     if keys.iter().any(|key| base(key) == "oracle") {
         let bonus = crate::passive_tuning::value("oracle", "received_bonus", 25.);
         note_oracle(ctx, entity, bonus as usize);
+    }
+    if keys.iter().any(|key| key == "boots_of_tranquility") {
+        let bonus = crate::passive_tuning::value("boots_of_tranquility", "received_bonus", 10.);
+        note_tranquility(ctx, entity, bonus as usize);
     }
     let strongest = keys
         .iter()
@@ -311,6 +336,8 @@ mod tests {
 struct Recipient {
     oracle: usize,
     oracle_until: usize,
+    tranquility: usize,
+    tranquility_until: usize,
     cut_until: usize,
     physical_until: usize,
     athena_owned_until: usize,
@@ -403,6 +430,7 @@ pub(crate) fn on_match_tick(ctx: &StableSim<'_>) {
             g.tick = now;
             g.units.retain(|_, u| {
                 now < u.oracle_until
+                    || now < u.tranquility_until
                     || now < u.cut_until
                     || now < u.physical_until
                     || now < u.athena_owned_until
@@ -416,8 +444,9 @@ pub(crate) fn on_match_tick(ctx: &StableSim<'_>) {
             g.immortal_hits.retain(|_, at| now.saturating_sub(*at) < IMMORTAL_HANDOFF_TICKS);
             g.immortal_recoveries.retain(|_, recovery| now <= recovery.expires);
             g.deter.retain(|_, state| state.stacks.count(now) > 0);
-            g.item_memory
-                .retain(|(entity, key), _| inventory(ctx, *entity).iter().any(|k| base(k) == key));
+            g.item_memory.retain(|(entity, key), _| {
+                inventory(ctx, *entity).iter().any(|k| memory_key(k) == key)
+            });
         }
     });
 }
@@ -437,6 +466,24 @@ pub(super) fn note_oracle(ctx: &StableSim<'_>, id: usize, percent: usize) {
         let u = g.units.entry(id).or_default();
         u.oracle = percent;
         u.oracle_until = now + 2;
+    });
+}
+fn note_tranquility(ctx: &StableSim<'_>, id: usize, percent: usize) {
+    let game = crate::heal_shield_power::game_of(ctx);
+    let now = ctx.tick();
+    RECIPIENTS.with(|r| {
+        let mut r = r.borrow_mut();
+        if r.len() >= 16 && !r.contains_key(&game) {
+            r.clear();
+        }
+        let g = r.entry(game).or_default();
+        if now < g.tick {
+            *g = RecipientGame::default();
+        }
+        g.tick = now;
+        let unit = g.units.entry(id).or_default();
+        unit.tranquility = percent;
+        unit.tranquility_until = now + 2;
     });
 }
 pub(super) fn note_lifebane(ctx: &StableSim<'_>, id: usize, until: usize) {
@@ -464,12 +511,17 @@ pub(crate) fn recipient_gain(game: usize, target: usize, amount: usize, shield: 
             return amount;
         };
         let oracle = if g.tick < u.oracle_until { u.oracle } else { 0 };
+        let heal_bonus = if !shield && g.tick < u.tranquility_until {
+            oracle.max(u.tranquility)
+        } else {
+            oracle
+        };
         let cut = if shield && g.tick < u.cut_until {
             40
         } else {
             0
         };
-        gain(amount, oracle, cut)
+        gain(amount, heal_bonus, cut)
     })
 }
 fn gain(amount: usize, oracle: usize, cut: usize) -> usize {
@@ -827,12 +879,16 @@ pub(super) fn keep_item_ready(ctx: &StableSim<'_>, entity: usize, key: &str, unt
             .insert((entity, format!("item:{}", base(key))), until);
     });
 }
+fn memory_key(key: &str) -> &str {
+    if crate::legacy_gear::is_soul_item(key) { crate::legacy_gear::SOUL_LINE } else { base(key) }
+}
+
 pub(super) fn item_memory(ctx: &StableSim<'_>, entity: usize, key: &str) -> Option<(usize, usize)> {
     let game = crate::heal_shield_power::game_of(ctx);
     RECIPIENTS.with(|r| {
         r.borrow()
             .get(&game)
-            .and_then(|g| g.item_memory.get(&(entity, base(key).to_owned())).copied())
+            .and_then(|g| g.item_memory.get(&(entity, memory_key(key).to_owned())).copied())
     })
 }
 pub(super) fn keep_item_memory(
@@ -851,7 +907,7 @@ pub(super) fn keep_item_memory(
         r.entry(game)
             .or_default()
             .item_memory
-            .insert((entity, base(key).to_owned()), (stacks, revive));
+            .insert((entity, memory_key(key).to_owned()), (stacks, revive));
     });
 }
 pub(super) fn clear_transient(ctx: &StableSim<'_>, entity: usize) {

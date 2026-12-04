@@ -247,7 +247,11 @@ impl MlbbItem {
             .max(rules::item_ready(ctx, entity, &self.spec.key));
         if let Some((permanent, revive_at)) = rules::item_memory(ctx, entity, &self.spec.key) {
             self.permanent = permanent;
-            self.revive_at = revive_at;
+            if crate::legacy_gear::is_soul_item(&self.spec.key) {
+                self.stacks = revive_at;
+            } else {
+                self.revive_at = revive_at;
+            }
         }
         rules::unique(ctx, entity, &self.key(), &mut self.instance)
     }
@@ -330,6 +334,7 @@ impl MlbbItem {
             "clock_of_destiny" if matches!(passive_presets::equipped("clock_of_destiny"), Preset::Clock { .. }) => Some(self.permanent),
             "thunder_belt" if matches!(passive_presets::equipped("thunder_belt"), Preset::Thunder { .. }) => None,
             "thunder_belt" | "sky_piercer" => Some(self.permanent),
+            "spirit_wheel" | "soul_scroll" => Some(if alive { self.stacks } else { 0 }),
             "war_axe" | "clock_of_destiny" | "radiant_armor" |
             "brute_force_breastplate" | "corrosion_scythe" | "swift_crossbow" =>
                 Some(if alive { self.combo.count(now) } else { 0 }),
@@ -348,6 +353,101 @@ impl MlbbItem {
     }
     fn tune(&self, field: &str, default: f64) -> f64 {
         crate::passive_tuning::value(&self.spec.key, field, default)
+    }
+
+    fn gain_souls(&mut self, ctx: &mut StableSim<'_>, player: usize, id: usize, field: &str, default: f64) {
+        if !rules::active(ctx, id, &self.key(), crate::legacy_gear::SOUL_LINE) {
+            return;
+        }
+        let cap = if self.spec.key == "spirit_wheel" { 12. } else { 18. };
+        let before = self.permanent;
+        (self.permanent, self.stacks) = crate::legacy_gear::convert_souls(
+            self.permanent, self.stacks, self.tune(field, default) as usize,
+            self.tune("threshold", 15.) as usize, self.tune("bonus", 6.) as usize,
+            self.tune("cap", cap) as usize,
+        );
+        rules::keep_item_memory(ctx, id, &self.spec.key, self.permanent, self.stacks);
+        self.apply_soul_power(ctx, id);
+        self.publish_count(ctx, player, true, true);
+        crate::retribution::trace(|| format!(
+            "legacy seed={} tick={} player={player} item={} {field} pending={} power={} gained={}",
+            ctx.seed(), ctx.tick(), self.key(), self.stacks, self.permanent,
+            self.permanent.saturating_sub(before),
+        ));
+    }
+
+    fn apply_soul_power(&self, ctx: &mut StableSim<'_>, id: usize) {
+        const NAME: &str = "mlbb_shared_soul_power";
+        crate::refresh_buff(ctx, id, NAME, &BuffV1 {
+            magic_power: self.permanent as i32,
+            ..BuffV1::timed(NAME, ticks(0.6))
+        });
+    }
+
+    fn update_runner(&self, ctx: &mut StableSim<'_>, id: usize) {
+        const NAME: &str = "mlbb_shared_runner";
+        let wait = ticks(self.tune("out_of_combat", 5.));
+        if ctx.tick().saturating_sub(self.last_attack.max(self.last_damage)) > wait {
+            let fallback = if self.spec.key == "rapid_boots" { 10. } else { 12. };
+            rules::strongest_buff(ctx, id, NAME, BuffV1 {
+                move_speed_mult: self.tune("movement_speed", fallback) as i32,
+                ..BuffV1::timed(NAME, ticks(0.6))
+            }, |buff| buff.move_speed_mult);
+        }
+    }
+
+    fn end_runner(&self, ctx: &mut StableSim<'_>, id: usize) {
+        let wait = ticks(self.tune("out_of_combat", 5.));
+        if ctx.tick().saturating_sub(self.last_attack.max(self.last_damage)) > wait {
+            ctx.entity_remove_buff(id, "mlbb_shared_runner");
+        }
+    }
+
+    fn update_bravery(&self, ctx: &mut StableSim<'_>, id: usize) {
+        let Some(team) = ctx.get_entity(id).map(|entity| entity.team()) else { return };
+        let radius = crate::sized_range(ctx, id, self.tune("range", 55.) as usize);
+        let tower_range = crate::sized_range(ctx, id, 90);
+        let mut allies = Vec::new();
+        let mut minions = Vec::new();
+        let mut towers = Vec::new();
+        for entity in (0..ctx.entity_count()).filter_map(|index| ctx.entity_at(index)) {
+            if !entity.is_alive() {
+                continue;
+            }
+            let target = entity.id();
+            let distance = ctx.distance_sq(id, target);
+            if entity.team() != team {
+                if entity.is_tower() && distance <= (radius + tower_range).pow(2) {
+                    towers.push(target);
+                }
+            } else if distance <= radius.pow(2) {
+                if entity.is_champion() {
+                    let has_encourage = (0..entity.buff_count()).filter_map(|i| entity.buff_at(i))
+                        .any(|buff| buff.name() == "mlbb_roam_encourage");
+                    if !has_encourage {
+                        allies.push(target);
+                    }
+                } else if entity.is_minion() {
+                    minions.push(target);
+                }
+            }
+        }
+        let power = self.tune("ally_power", 5.) as i32;
+        for target in allies {
+            rules::shared_buff(ctx, target, "mlbb_legacy_bravery", BuffV1 {
+                attack_mult: power,
+                magic_power_mult: power,
+                ..Default::default()
+            }, ticks(0.6));
+        }
+        for target in minions {
+            if towers.iter().any(|tower| ctx.distance_sq(target, *tower) <= tower_range.pow(2)) {
+                rules::shared_buff(ctx, target, "mlbb_legacy_escort", BuffV1 {
+                    damaged_reduce: self.tune("minion_reduction", 8.) as usize,
+                    ..Default::default()
+                }, ticks(0.6));
+            }
+        }
     }
 
     fn power(&self, n: f64) -> usize {
@@ -539,7 +639,7 @@ impl StableItem for MlbbItem {
         let mut out = Vec::new();
         if matches!(
             self.spec.key.as_str(),
-            "sea_halberd" | "glowing_wand" | "dominance_ice" | "deadly_blade"
+            "sea_halberd" | "glowing_wand" | "dominance_ice" | "deadly_blade" | "evil_hunter"
         ) {
             out.push(ItemTagV1::HealReduce);
         }
@@ -644,6 +744,17 @@ impl StableItem for MlbbItem {
             return;
         };
         if tower {
+            if self.spec.key == "evil_hunter" && at == AttackTypeV1::BaseAttack {
+                let bonus = damage.saturating_mul(self.tune("tower_bonus", 8.) as usize) / 100;
+                *damage = damage.saturating_add(bonus);
+                crate::retribution::trace(|| format!(
+                    "legacy seed={} tick={} item=evil_hunter tower_bonus={bonus}", ctx.seed(), ctx.tick(),
+                ));
+            }
+            if matches!(self.spec.key.as_str(), "rapid_boots" | "ancient_ghostatue") {
+                self.end_runner(ctx, caster);
+                self.last_attack = ctx.tick();
+            }
             return;
         }
         let Some((cs, level)) = ctx.get_entity(caster).map(|e| (e.stat(), e.level())) else {
@@ -658,6 +769,9 @@ impl StableItem for MlbbItem {
         let idle = now.saturating_sub(self.last_attack) > ticks(5.)
             && now.saturating_sub(self.last_damage) > ticks(5.);
         if champ {
+            if matches!(self.spec.key.as_str(), "rapid_boots" | "ancient_ghostatue") {
+                self.end_runner(ctx, caster);
+            }
             self.last_attack = now;
         }
         let mut physical = 0;
@@ -954,16 +1068,27 @@ impl StableItem for MlbbItem {
                     .entry(target)
                     .or_default()
                     .gain(now, 1, cap, ticks(duration), 0);
-                self.buff(
-                    ctx,
-                    target,
-                    "magic",
-                    BuffV1 {
-                        magic_resistance: -(n as i32 * reduction),
-                        ..Default::default()
-                    },
-                    duration,
-                );
+                const NAME: &str = "mlbb_shared_magic_shred";
+                rules::strongest_buff(ctx, target, NAME, BuffV1 {
+                    magic_resistance: -(n as i32 * reduction),
+                    ..BuffV1::timed(NAME, ticks(duration))
+                }, |buff| -buff.magic_resistance);
+            }
+            "disaster_truncheon" if skill && dt == DamageTypeV1::Ap && champ => {
+                const NAME: &str = "mlbb_shared_magic_shred";
+                let shred = self.tune("shred", 8.) as i32;
+                if shred > 0 && rules::strongest_buff(ctx, target, NAME, BuffV1 {
+                    magic_resistance: -shred,
+                    ..BuffV1::timed(NAME, ticks(self.tune("duration", 3.)))
+                }, |buff| -buff.magic_resistance) {
+                    crate::retribution::trace(|| format!(
+                        "legacy seed={} tick={now} item=disaster_truncheon magic_shred={shred}", ctx.seed(),
+                    ));
+                }
+            }
+            "evil_hunter" if basic && champ => {
+                self.buff(ctx, target, "lifebane", BuffV1 { heal_reduce: 40, ..Default::default() },
+                    self.tune("lifebane_time", 2.));
             }
             "ice_queen_wand" if skill && champ => {
                 let cap = self.tune("slow_cap", 3.) as usize;
@@ -1081,6 +1206,9 @@ impl StableItem for MlbbItem {
         }
         if self.spec.key == "warrior_boots" && at == AttackTypeV1::BaseAttack {
             self.stacks = (self.stacks + 1).min(self.tune("stack_cap", 5.) as usize);
+        }
+        if matches!(self.spec.key.as_str(), "rapid_boots" | "ancient_ghostatue") {
+            self.end_runner(ctx, entity);
         }
         self.last_damage = ctx.tick();
         let Some((hp, max, stat, level)) = ctx.get_entity(entity).map(|e| {
@@ -1614,22 +1742,11 @@ impl StableItem for MlbbItem {
                 },
                 1.,
             ),
-            "rapid_boots" => self.buff(
-                ctx,
-                id,
-                "rapid",
-                BuffV1 {
-                    move_speed_mult: if now.saturating_sub(self.last_attack) > ticks(self.tune("out_of_combat", 5.))
-                        && now.saturating_sub(self.last_damage) > ticks(self.tune("out_of_combat", 5.))
-                    {
-                        self.tune("movement_speed", 10.) as i32
-                    } else {
-                        0
-                    },
-                    ..Default::default()
-                },
-                1.,
-            ),
+            "rapid_boots" | "ancient_ghostatue" if hp > 0 => self.update_runner(ctx, id),
+            "spirit_wheel" | "soul_scroll" if hp > 0 && self.permanent > 0
+                && rules::active(ctx, id, &self.key(), crate::legacy_gear::SOUL_LINE) =>
+                self.apply_soul_power(ctx, id),
+            "courage_bulwark" if hp > 0 => self.update_bravery(ctx, id),
             "warrior_boots" => self.buff(
                 ctx,
                 id,
@@ -1763,7 +1880,7 @@ impl StableItem for MlbbItem {
         &mut self,
         ctx: &mut StableSim<'_>,
         _rng: u64,
-        _player: usize,
+        player: usize,
         entity: usize,
         victim: usize,
     ) {
@@ -1774,6 +1891,7 @@ impl StableItem for MlbbItem {
             return;
         }
         match self.spec.key.as_str() {
+            "spirit_wheel" | "soul_scroll" => self.gain_souls(ctx, player, entity, "kill_stacks", 5.),
             "sky_piercer" => {
                 self.permanent = (self.permanent + self.tune("kill_stacks", 10.) as usize).min(self.tune("stack_cap", 80.) as usize);
                 rules::keep_item_memory(ctx, entity, &self.spec.key, self.permanent, 0);
@@ -1790,11 +1908,12 @@ impl StableItem for MlbbItem {
             _ => {}
         }
     }
-    fn on_assist(&mut self, ctx: &mut StableSim<'_>, _player: usize, entity: usize) {
+    fn on_assist(&mut self, ctx: &mut StableSim<'_>, player: usize, entity: usize) {
         if !self.owns_effects(ctx, entity) {
             return;
         }
         match self.spec.key.as_str() {
+            "spirit_wheel" | "soul_scroll" => self.gain_souls(ctx, player, entity, "assist_stacks", 3.),
             "bloodthirsty_king" => self.bloodthirsty_recovery(ctx, entity),
             "fleeting_time" => Self::haste_reset(ctx, entity, self.tune("ult_reduction", 30.) as usize),
             _ => {}
@@ -1823,14 +1942,30 @@ impl StableItem for MlbbItem {
                 self.permanent = self.permanent * (100 - self.tune("death_loss", 30.) as usize) / 100;
                 rules::keep_item_memory(ctx, id, &self.spec.key, self.permanent, 0);
             }
+            if crate::legacy_gear::is_soul_item(&self.spec.key)
+                && rules::active(ctx, id, &self.key(), crate::legacy_gear::SOUL_LINE)
+            {
+                self.stacks = 0;
+                rules::keep_item_memory(ctx, id, &self.spec.key, self.permanent, 0);
+            }
             self.publish_count(ctx, player, false, true);
         }
     }
     fn on_upgrade(&mut self, _next: &str) -> u64 {
+        if crate::legacy_gear::is_soul_item(&self.spec.key) {
+            return ((self.permanent as u64) << 32) | self.stacks as u64;
+        }
         (self.permanent.min(u32::MAX as usize) as u64) << 32
             | self.ready.min(u32::MAX as usize) as u64
     }
-    fn on_upgraded_from(&mut self, _previous: &str, carry: u64) {
+    fn on_upgraded_from(&mut self, previous: &str, carry: u64) {
+        if crate::legacy_gear::is_soul_item(&self.spec.key) {
+            if crate::legacy_gear::is_soul_item(previous) {
+                self.permanent = (carry >> 32) as usize;
+                self.stacks = (carry & 0xffff_ffff) as usize;
+            }
+            return;
+        }
         self.permanent = (carry >> 32) as usize;
         self.ready = (carry & 0xffff_ffff) as usize;
     }
@@ -1904,7 +2039,7 @@ mod tests {
         assert_eq!(specs().iter().filter(|s| s.tier == 2).count(), 6);
         assert_eq!(
             specs().iter().filter(|s| s.mythical && !s.legacy).count(),
-            57
+            60
         );
         assert!(!is_final_key("mythical_twilight_armor"));
         assert!(is_final_key("mythical_legacy_windtalker"));
@@ -1937,7 +2072,7 @@ mod tests {
             );
             assert!(myth.power(100.) > base.power(100.));
         }
-        assert_eq!(count, 58);
+        assert_eq!(count, 61);
     }
     #[test]
     fn recipe_routes_are_unique_and_resolve() {
@@ -1964,7 +2099,7 @@ mod tests {
                 assert!(keys.contains(next));
             }
         }
-        assert_eq!(keys.len(), 169);
+        assert_eq!(keys.len(), 183);
     }
     #[test]
     fn radiant_armor_is_not_an_upgrade_prefix() {

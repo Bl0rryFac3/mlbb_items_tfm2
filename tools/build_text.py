@@ -85,6 +85,10 @@ for key in ('calamity_reaper', 'scarlet_phantom', 'shadow_twinblades', 'ice_forc
 missing=[s['key'] for s in specs if not s.get('restored_legacy') and not s.get('custom_adaptation') and (raw[s['key']]['has_passive'] or raw[s['key']]['has_active']) and s['key'] not in mechanics]
 # Use the reviewed player descriptions for items updated by rc.27.
 reviewed = json.loads((R/'catalog/player_tooltips.json').read_text())
+for spec in specs:
+ key = spec['key']
+ if spec.get('restored_legacy') and key not in mechanics and reviewed[key]['base']:
+  mechanics[key] = reviewed[key]['base']
 for key in ('malefic_gun', 'legacy_windtalker', 'feather_of_heaven', 'wind_of_nature', 'vampire_mallet', 'magic_blade', 'rose_gold_meteor', 'ice_queen_wand', 'mystic_container', 'queens_wings', 'star_shard', 'war_axe', 'starlium_scythe', 'shadow_twinblades'):
  mechanics[key] = reviewed[key]['base']
 print('Additional components requiring review:',missing)

@@ -255,8 +255,10 @@ fn render(ctx: &mut StableClient<'_>, window: &mut Window) {
     let editor = &mut window.passive;
     editor.inputs.clear();
     let variant = if editor.historical == Preset::Default { "Current passive" } else { editor.historical.label() };
+    let has_mythical = crate::mlbb::catalog_recipe(&format!("mythical_{}", editor.key)).is_some();
     let source = fill(PANEL, &[("%VARIANT%", variant), ("%TIER%", if editor.mythical { "Mythical preview" } else { "Base preview" })]);
     if !ctx.ui_spawn_source(&main, &source) { return; }
+    ctx.ui_set_visible(&format!("{panel}.tier"), has_mythical);
     for id in ["variant", "tier", "apply", "reset", "revert", "undo"] { bind(ctx, &panel, id); }
 
     let fields = if editor.historical == Preset::Default {
@@ -268,7 +270,7 @@ fn render(ctx: &mut StableClient<'_>, window: &mut Window) {
         editor.historical.fields().into_iter().map(|(label, number)| (label, number, "Historical variant".into())).collect::<Vec<_>>()
     };
     ctx.ui_set_text(&format!("{panel}.help"), if fields.is_empty() {
-        if matches!(editor.key.as_str(), "boots" | "arcane_boots" | "demon_shoes" | "magic_shoes" | "rapid_boots" | "swift_boots" | "tough_boots" | "warrior_boots")
+        if crate::smart_builds::is_boots(&editor.key)
             || crate::role_gear::is_jungle_key(&editor.key) {
             "Role gear uses shared rules. Set role and blessing in Builds. Check Item Stats for flat numbers."
         } else if text::base_option(&editor.key).is_none_or(|text| text.trim().is_empty()) {
@@ -276,8 +278,10 @@ fn render(ctx: &mut StableClient<'_>, window: &mut Window) {
         } else {
             "This effect is read-only. Its mechanics need separate verification before adding settings."
         }
-    } else {
+    } else if has_mythical {
         "Base and Mythical share settings. The preview shows the selected tier’s effective values."
+    } else {
+        "Edit the values below and apply them to this career."
     });
     let rows = format!("{panel}.fields.rows");
     ctx.ui_set_properties(&rows, &format!("height:{}px;", (fields.len() * 55).max(1)));

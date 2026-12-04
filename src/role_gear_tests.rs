@@ -5,6 +5,7 @@ struct State {
     game: usize,
     seed: u64,
     spawned: bool,
+    champion_entities: [usize; 3],
     tick: usize,
     gold: [usize; 3],
     inventory: [Vec<String>; 3],
@@ -42,7 +43,7 @@ unsafe extern "C" fn entity_at(_: *const c_void, i: usize) -> EntityHandleV1 {
 }
 unsafe extern "C" fn champion(p: *const c_void, h: PlayerHandleV1) -> EntityHandleV1 {
     if st(p).spawned {
-        EntityHandleV1::from_id(h.id().unwrap())
+        EntityHandleV1::from_id(st(p).champion_entities[h.id().unwrap()])
     } else {
         EntityHandleV1::NULL
     }
@@ -208,6 +209,7 @@ impl Host {
                 game: 0,
                 seed: 0,
                 spawned: true,
+                champion_entities: [0, 1, 2],
                 tick: 0,
                 gold: [100; 3],
                 inventory: std::array::from_fn(|_| vec!["arcane_boots".into()]),
@@ -251,6 +253,39 @@ impl Host {
         });
     }
 }
+#[test]
+fn classic_boot_priority_moves_either_restored_pair_into_slot_one() {
+    for boots in ["wizard_boots", "boots_of_tranquility"] {
+        let item = Some("soul_scroll".into());
+        let mut slots = [item.clone(), None, Some(boots.into())];
+        assert!(prioritize_boots(&mut slots));
+        assert_eq!(slots, [Some(boots.into()), item, None]);
+    }
+}
+
+#[test]
+fn legacy_assist_gold_pays_once_and_keeps_the_cap_across_respawn() {
+    let mut host = Host::new();
+    host.s.inventory[0] = vec!["wizard_boots".into()];
+
+    host.s.tick = 1;
+    host.s.assists[0] = 7;
+    host.run(super::tick);
+    assert_eq!(host.s.gold[0], 142);
+
+    host.s.champion_entities[0] = 3;
+    host.s.tick = 2;
+    host.s.assists[0] = 8;
+    host.run(super::tick);
+    host.run(super::tick);
+    assert_eq!(host.s.gold[0], 148);
+
+    host.s.tick = 3;
+    host.s.assists[0] = 9;
+    host.run(super::tick);
+    assert_eq!(host.s.gold[0], 148);
+}
+
 #[test]
 fn role_choice_serialization_and_numeric_validation_are_strict() {
     let cfg:crate::build_config::BuildConfig=serde_json::from_value(serde_json::json!({"mlbb_angela":{"slots":["oracle"],"gear":{"jungle":"none","roam":"favor"}}})).unwrap();

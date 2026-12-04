@@ -418,6 +418,7 @@ struct Carrier {
     jungle_stacks: usize,
     boots: bool,
     earned: usize,
+    legacy_assist_paid: usize,
     assists: usize,
     kills: usize,
     favor_at: usize,
@@ -466,18 +467,7 @@ fn interpolate(gold: usize, lo: usize, hi: usize, cfg: &Settings) -> usize {
     lo + (hi - lo) * gold.min(cfg.full_power_gold) / cfg.full_power_gold.max(1)
 }
 fn boot(keys: &[String]) -> bool {
-    keys.iter().any(|k| {
-        matches!(
-            k.as_str(),
-            "arcane_boots"
-                | "demon_shoes"
-                | "magic_shoes"
-                | "rapid_boots"
-                | "swift_boots"
-                | "tough_boots"
-                | "warrior_boots"
-        )
-    })
+    keys.iter().any(|key| is_completed_boot(key))
 }
 pub(crate) fn start(sim: &StableSim<'_>) {
     let seed = simulation_seed(sim);
@@ -515,15 +505,27 @@ fn bind_carriers(sim: &StableSim<'_>, game: &mut Game) {
         let Some(e) = p.champion() else {
             continue;
         };
-        let c = game.carriers.entry(e.id()).or_insert_with(|| Carrier {
-            player: p.id(),
-            entity: e.id(),
-            team: p.team(),
-            choice: Choice::disabled(),
-            assists: p.assists(),
-            kills: p.kills(),
-            ..Default::default()
-        });
+        let entity = e.id();
+        if !game.carriers.contains_key(&entity) {
+            // A respawn can replace the entity while preserving its player.
+            // Move role cooldowns and income so only the current body is paid.
+            let previous = game.carriers.iter().find_map(|(&id, carrier)| {
+                (carrier.player == p.id()).then_some(id)
+            });
+            let mut carrier = previous
+                .and_then(|id| game.carriers.remove(&id))
+                .unwrap_or_else(|| Carrier {
+                    player: p.id(),
+                    team: p.team(),
+                    choice: Choice::disabled(),
+                    assists: p.assists(),
+                    kills: p.kills(),
+                    ..Default::default()
+                });
+            carrier.entity = entity;
+            game.carriers.insert(entity, carrier);
+        }
+        let c = game.carriers.get_mut(&entity).expect("current role gear carrier");
         c.lane = p.lane().or(c.lane);
         if !c.bound || sim.tick() % 15 == 0 {
             let name = e.name().unwrap_or_default();
@@ -743,6 +745,19 @@ pub(crate) fn tick(sim: &mut StableSim<'_>) {
             let gold = delta_assists * cfg.assist_gold;
             sim.player_add_gold(c.player, gold as i64);
             c.earned = c.earned.saturating_add(gold).min(cfg.full_power_gold);
+        }
+        if delta_assists > 0 {
+            let role_income = c.has_jungle_item || (c.boots && c.choice.roam != Roam::None);
+            let (gold, source) = crate::legacy_gear::assist_gold(
+                &keys, c.lane, role_income, delta_assists, c.legacy_assist_paid,
+            );
+            if gold > 0 && sim.player_add_gold(c.player, gold as i64) {
+                c.legacy_assist_paid += gold;
+                crate::retribution::trace(|| format!(
+                    "legacy seed={} tick={now} player={} source={source:?} assist_gold={gold} total={}",
+                    g.seed, c.player, c.legacy_assist_paid,
+                ));
+            }
         }
     }
     if now > 0
@@ -1000,6 +1015,12 @@ pub(crate) fn tick(sim: &mut StableSim<'_>) {
     let mut buffs: Vec<_> = encourages.into_iter().collect();
     buffs.sort_unstable_by_key(|x| x.0);
     for (id, (ad, ap)) in buffs {
+        if sim.get_entity(id).is_some_and(|entity| {
+            (0..entity.buff_count()).filter_map(|i| entity.buff_at(i))
+                .any(|buff| buff.name() == "mlbb_legacy_bravery")
+        }) {
+            sim.entity_remove_buff(id, "mlbb_legacy_bravery");
+        }
         crate::refresh_buff(
             sim,
             id,
@@ -1091,19 +1112,8 @@ fn prime(sim: &StableSim<'_>, g: &mut Game) {
 mod tests;
 
 pub(crate) fn prioritize_boots(slots: &mut [Option<String>]) -> bool {
-    let Some(index) = slots.iter().position(|s| {
-        s.as_deref().is_some_and(|k| {
-            matches!(
-                k,
-                "arcane_boots"
-                    | "demon_shoes"
-                    | "magic_shoes"
-                    | "rapid_boots"
-                    | "swift_boots"
-                    | "tough_boots"
-                    | "warrior_boots"
-            )
-        })
+    let Some(index) = slots.iter().position(|slot| {
+        slot.as_deref().is_some_and(is_completed_boot)
     }) else {
         return false;
     };
@@ -1599,6 +1609,8 @@ pub(crate) fn is_completed_boot(key: &str) -> bool {
             | "swift_boots"
             | "tough_boots"
             | "warrior_boots"
+            | "wizard_boots"
+            | "boots_of_tranquility"
     )
 }
 pub(crate) fn resolved_for_role(name: &str, role: crate::build_config::Role, roam: Roam) -> Roam {

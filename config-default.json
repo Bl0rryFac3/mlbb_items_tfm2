@@ -816,5 +816,71 @@
     "hp": 945,
     "skill_cooldown_mult": 5,
     "ult_cooldown_mult": 5
+  },
+  "great_sword": {
+    "attack": 10
+  },
+  "wild_sword": {
+    "attack": 10,
+    "attack_speed_mult": 12
+  },
+  "spirit_wheel": {
+    "magic_power": 6
+  },
+  "soul_scroll": {
+    "magic_power": 22,
+    "skill_cooldown_mult": 5,
+    "ult_cooldown_mult": 5
+  },
+  "mythical_soul_scroll": {
+    "magic_power": 30,
+    "skill_cooldown_mult": 10,
+    "ult_cooldown_mult": 10
+  },
+  "ancient_ghostatue": {
+    "hp": 470,
+    "hp_regen": 4,
+    "skill_cooldown_mult": 5,
+    "ult_cooldown_mult": 5
+  },
+  "mythical_ancient_ghostatue": {
+    "hp": 635,
+    "hp_regen": 5,
+    "skill_cooldown_mult": 10,
+    "ult_cooldown_mult": 10
+  },
+  "wizard_boots": {
+    "hp": 115,
+    "move_speed_mult": 10
+  },
+  "boots_of_tranquility": {
+    "hp_regen": 3,
+    "move_speed_mult": 10,
+    "skill_cooldown_mult": 3,
+    "ult_cooldown_mult": 3
+  },
+  "disaster_truncheon": {
+    "magic_power": 30,
+    "magic_resistance": 23,
+    "skill_cooldown_mult": 8,
+    "ult_cooldown_mult": 8
+  },
+  "mythical_disaster_truncheon": {
+    "magic_power": 41,
+    "magic_resistance": 31,
+    "skill_cooldown_mult": 13,
+    "ult_cooldown_mult": 13
+  },
+  "iron_mask": {
+    "hp": 145
+  },
+  "courage_bulwark": {
+    "hp": 440,
+    "skill_cooldown_mult": 5,
+    "ult_cooldown_mult": 5
+  },
+  "evil_hunter": {
+    "attack": 34,
+    "attack_speed_mult": 16
   }
 }

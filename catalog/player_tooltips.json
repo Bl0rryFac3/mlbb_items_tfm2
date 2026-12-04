@@ -394,5 +394,49 @@
   "bloodthirsty_king": {
     "base": "Bloodlust: A hero kill or assist restores 12% maximum HP over 3s. Cooldown: 10s.",
     "mythical": "Bloodlust: A hero kill or assist restores 15% maximum HP over 3s. Cooldown: 10s."
+  },
+  "great_sword": {
+    "base": "",
+    "mythical": ""
+  },
+  "wild_sword": {
+    "base": "",
+    "mythical": ""
+  },
+  "spirit_wheel": {
+    "base": "Soul Steal: Gain 5 Soul stacks per champion kill and 3 per assist. Convert 15 stacks into 6 Magic Power, up to 12 bonus Magic Power. Death clears unconverted stacks. Shares progress with Soul Scroll.",
+    "mythical": ""
+  },
+  "soul_scroll": {
+    "base": "Soul Steal: Gain 5 Soul stacks per champion kill and 3 per assist. Convert 15 stacks into 6 Magic Power, up to 18 bonus Magic Power. Death clears unconverted stacks. Shares progress with Spirit Wheel.",
+    "mythical": "Soul Steal: Gain 5 Soul stacks per champion kill and 3 per assist. Convert 15 stacks into 6 Magic Power, up to 18 bonus Magic Power. Death clears unconverted stacks. Shares progress with Spirit Wheel."
+  },
+  "ancient_ghostatue": {
+    "base": "Runner: After 5s without attacking or taking damage, gain 12% Movement Speed. When worn with Rapid Boots, use the stronger out-of-combat bonus.",
+    "mythical": "Runner: After 5s without attacking or taking damage, gain 12% Movement Speed. When worn with Rapid Boots, use the stronger out-of-combat bonus."
+  },
+  "wizard_boots": {
+    "base": "Plunder: Gain 6 gold per champion assist. Shares a 48 gold match cap with Iron Mask and Courage Bulwark. Active Roam and jungle item income take priority.",
+    "mythical": ""
+  },
+  "boots_of_tranquility": {
+    "base": "Bless: Gain 10% increased healing received. With Oracle, use the stronger healing bonus. Oracle still improves shields.",
+    "mythical": ""
+  },
+  "disaster_truncheon": {
+    "base": "The Dead: Magic skill hits against champions reduce their Magic Resist by 8 for 3s. With Genius Wand, only the strongest reduction applies.",
+    "mythical": "The Dead: Magic skill hits against champions reduce their Magic Resist by 8 for 3s. With Genius Wand, only the strongest reduction applies."
+  },
+  "iron_mask": {
+    "base": "Devotion: In the Support role, gain 4 gold per champion assist. Shares a 48 gold match cap with Wizard Boots and Courage Bulwark. Active Roam and jungle item income take priority.",
+    "mythical": ""
+  },
+  "courage_bulwark": {
+    "base": "Devotion: In the Support role, gain 4 gold per champion assist. Shares a 48 gold match cap with Wizard Boots and Iron Mask. Active Roam and jungle item income take priority.\nBravery: Allies within 55 range gain 5% Attack and Magic Power. Encourage takes priority. At an enemy tower, nearby ally minions take 8% less damage.",
+    "mythical": ""
+  },
+  "evil_hunter": {
+    "base": "Lifebane: Basic hits on champions reduce healing and new shields by 40% for 2s. Shares Lifebane with other anti-heal items.\nBuster: Basic attacks deal 8% more damage to enemy towers.",
+    "mythical": ""
   }
 }

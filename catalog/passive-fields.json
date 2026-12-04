@@ -2217,5 +2217,230 @@
       "whole": true,
       "position": 3
     }
+  ],
+  "spirit_wheel": [
+    {
+      "id": "kill_stacks",
+      "label": "Stacks per kill",
+      "default": 5,
+      "min": 0,
+      "max": 15,
+      "whole": true,
+      "position": 0
+    },
+    {
+      "id": "assist_stacks",
+      "label": "Stacks per assist",
+      "default": 3,
+      "min": 0,
+      "max": 15,
+      "whole": true,
+      "position": 1
+    },
+    {
+      "id": "threshold",
+      "label": "Stacks per conversion",
+      "default": 15,
+      "min": 1,
+      "max": 50,
+      "whole": true,
+      "position": 2
+    },
+    {
+      "id": "bonus",
+      "label": "Magic Power per conversion",
+      "default": 6,
+      "min": 0,
+      "max": 20,
+      "whole": true,
+      "position": 3
+    },
+    {
+      "id": "cap",
+      "label": "Bonus Magic Power cap",
+      "default": 12,
+      "min": 0,
+      "max": 36,
+      "whole": true,
+      "position": 4
+    }
+  ],
+  "soul_scroll": [
+    {
+      "id": "kill_stacks",
+      "label": "Stacks per kill",
+      "default": 5,
+      "min": 0,
+      "max": 15,
+      "whole": true,
+      "position": 0
+    },
+    {
+      "id": "assist_stacks",
+      "label": "Stacks per assist",
+      "default": 3,
+      "min": 0,
+      "max": 15,
+      "whole": true,
+      "position": 1
+    },
+    {
+      "id": "threshold",
+      "label": "Stacks per conversion",
+      "default": 15,
+      "min": 1,
+      "max": 50,
+      "whole": true,
+      "position": 2
+    },
+    {
+      "id": "bonus",
+      "label": "Magic Power per conversion",
+      "default": 6,
+      "min": 0,
+      "max": 20,
+      "whole": true,
+      "position": 3
+    },
+    {
+      "id": "cap",
+      "label": "Bonus Magic Power cap",
+      "default": 18,
+      "min": 0,
+      "max": 48,
+      "whole": true,
+      "position": 4
+    }
+  ],
+  "ancient_ghostatue": [
+    {
+      "id": "out_of_combat",
+      "label": "Out-of-combat wait (s)",
+      "default": 5,
+      "min": 1,
+      "max": 15,
+      "whole": true,
+      "position": 0
+    },
+    {
+      "id": "movement_speed",
+      "label": "Movement Speed (%)",
+      "default": 12,
+      "min": 0,
+      "max": 25,
+      "whole": true,
+      "position": 1
+    }
+  ],
+  "wizard_boots": [
+    {
+      "id": "assist_gold",
+      "label": "Gold per assist",
+      "default": 6,
+      "min": 0,
+      "max": 12,
+      "whole": true,
+      "position": 0
+    }
+  ],
+  "boots_of_tranquility": [
+    {
+      "id": "received_bonus",
+      "label": "Healing received (%)",
+      "default": 10,
+      "min": 0,
+      "max": 35,
+      "whole": true,
+      "position": 0
+    }
+  ],
+  "disaster_truncheon": [
+    {
+      "id": "shred",
+      "label": "Magic Resist reduction",
+      "default": 8,
+      "min": 0,
+      "max": 25,
+      "whole": true,
+      "position": 0
+    },
+    {
+      "id": "duration",
+      "label": "Duration (s)",
+      "default": 3,
+      "min": 1,
+      "max": 10,
+      "whole": true,
+      "position": 1
+    }
+  ],
+  "iron_mask": [
+    {
+      "id": "assist_gold",
+      "label": "Gold per assist",
+      "default": 4,
+      "min": 0,
+      "max": 12,
+      "whole": true,
+      "position": 0
+    }
+  ],
+  "courage_bulwark": [
+    {
+      "id": "assist_gold",
+      "label": "Gold per assist",
+      "default": 4,
+      "min": 0,
+      "max": 12,
+      "whole": true,
+      "position": 0
+    },
+    {
+      "id": "range",
+      "label": "Aura range",
+      "default": 55,
+      "min": 20,
+      "max": 95,
+      "whole": true,
+      "position": 2
+    },
+    {
+      "id": "ally_power",
+      "label": "Ally Attack and Magic Power (%)",
+      "default": 5,
+      "min": 0,
+      "max": 12,
+      "whole": true,
+      "position": 3
+    },
+    {
+      "id": "minion_reduction",
+      "label": "Minion damage reduction (%)",
+      "default": 8,
+      "min": 0,
+      "max": 20,
+      "whole": true,
+      "position": 4
+    }
+  ],
+  "evil_hunter": [
+    {
+      "id": "lifebane_time",
+      "label": "Lifebane duration (s)",
+      "default": 2,
+      "min": 1,
+      "max": 6,
+      "whole": true,
+      "position": 1
+    },
+    {
+      "id": "tower_bonus",
+      "label": "Tower damage (%)",
+      "default": 8,
+      "min": 0,
+      "max": 20,
+      "whole": true,
+      "position": 2
+    }
   ]
 }

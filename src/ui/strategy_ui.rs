@@ -89,8 +89,8 @@ impl Default for Strings {
         Self {
             tab: "Builds".into(),
             add: "+ Add Champion".into(),
-            filter: "filter by champion(s)...".into(),
-            hint: "Builds are per champion. A blank slot is filled by the game, in the AI's own pick order.".into(),
+            filter: "Search champions...".into(),
+            hint: "Empty slots use automatic picks.".into(),
             col_champion: "CHAMPION".into(),
             col_role: "ROLE".into(),
             col_items: [
@@ -114,7 +114,7 @@ impl Default for Strings {
             ai_slot: AI_SLOT_LABEL_FALLBACK.into(),
             no_champion: NO_CHAMPION_LABEL_FALLBACK.into(),
             champ_search: "Search champion name...".into(),
-            item_search: "Search item name...".into(),
+            item_search: "Search equipment...".into(),
             classes: header_classes()
                 .map(|class| (class, class.to_string()))
                 .collect(),
@@ -578,6 +578,7 @@ fn swap_x(slot: usize) -> u32 {
 // that opened it.
 const LIST_W: i32 = 320;
 const LIST_H: i32 = 430;
+const ROLE_LIST_H: i32 = 186;
 const CHAMP_LIST_W: i32 = 260;
 const ROLE_LIST_W: i32 = 160;
 
@@ -1624,12 +1625,19 @@ fn refresh_champ(
     } else {
         "#a5a5abff"
     };
-    let label = champion_label(champions, champion.as_deref());
+    let full = champion_label(champions, champion.as_deref());
+    let limit = ((champ_w().saturating_sub(43) / 8) as usize).max(8);
+    let label = if full.chars().count() > limit {
+        format!("{}…", full.chars().take(limit - 1).collect::<String>())
+    } else {
+        full.clone()
+    };
+    let label = sanitize(&label);
+    let hint = sanitize(&full);
     ctx.ui_set_properties(
         &champ_path(row),
         &format!(
-            "text: {{ text: \"{PLAIN_PAD}{}\"; color: {color}; }}",
-            sanitize(&label)
+            "text: {{ font: \"asset/base/font/set/bold\"; text: \"{PLAIN_PAD}{label}\"; align_x: Left; align_y: Center; size: 14; color: {color}; }} hint: \"{hint}\";"
         ),
     );
 }
@@ -1676,53 +1684,78 @@ fn refresh_row(ctx: &mut StableClient<'_>, entries: &[ListEntry], row: usize) {
         refresh_combo(ctx, entries, &rows, row, slot);
     }
     refresh_focus(ctx, &rows, row);
-    if let Some(entry)=rows.get(row) {
-        let mode = crate::jungle_mode::current();
-        let path = editor_row_path(row);
-        let modern = mode == crate::jungle_mode::Mode::Retribution;
-        let jungle = matches!(entry.role, build_config::Role::Jungle | build_config::Role::Any);
-        let roam = matches!(entry.role, build_config::Role::Support | build_config::Role::Any);
-        let jungle_label = if modern {
-            format!("Retribution · {}", entry.gear.retribution.label())
+    let Some(entry) = rows.get(row) else { return };
+    let mode = crate::jungle_mode::current();
+    let path = editor_row_path(row);
+    let jungle = matches!(entry.role, Role::Jungle | Role::Any);
+    let roam = matches!(entry.role, Role::Support | Role::Any);
+    let jungle_label = if mode == crate::jungle_mode::Mode::Retribution {
+        let label = entry.gear.retribution.label();
+        if matches!(entry.gear.retribution, crate::role_gear::Retribution::Auto | crate::role_gear::Retribution::None) {
+            format!("Retribution · {label}")
         } else {
-            format!("Jungle · {}", entry.gear.jungle.label())
+            label.to_owned()
+        }
+    } else {
+        format!("Jungle · {}", entry.gear.jungle.label())
+    };
+    ctx.ui_set_properties(&format!("{path}.gear_jungle"), &super::button_text(&jungle_label, 13, false));
+    ctx.ui_set_visible(&format!("{path}.gear_jungle"), jungle);
+    let roam_x = if jungle { 218 } else { 8 };
+    let roam_text = super::button_text(&format!("Roam · {}", entry.gear.roam.label()), 13, false);
+    ctx.ui_set_properties(&format!("{path}.gear_roam"), &format!("x:{roam_x}px; {roam_text}"));
+    ctx.ui_set_visible(&format!("{path}.gear_roam"), roam);
+
+    let (first, conflict) = first_buy_summary(entry, mode);
+    let hint_x = match (jungle, roam) {
+        (true, true) => 434,
+        (false, false) => 8,
+        _ => 224,
+    };
+    let hint_w = row_width().saturating_sub(hint_x + 16);
+    let hint = match (first, conflict.as_deref()) {
+        (Some(buy), Some(warning)) => format!("First buy: {buy}  ·  {warning}"),
+        (Some(buy), None) => format!("First buy: {buy}"),
+        (None, Some(warning)) => warning.to_owned(),
+        (None, None) => String::new(),
+    };
+    let color = if conflict.is_some() { "#eac675ff" } else { "#aeb9cbff" };
+    let hint_path = format!("{path}.gear_hint");
+    ctx.ui_set_text(&hint_path, &hint);
+    ctx.ui_set_properties(&hint_path, &format!("x:{hint_x}px; width:{hint_w}px; color:{color};"));
+
+}
+
+fn first_buy_summary(entry: &ChampionRow, mode: crate::jungle_mode::Mode) -> (Option<&'static str>, Option<String>) {
+    let Some(champion) = entry.champion.as_deref() else { return (None, None) };
+    let gear = crate::first_slot_rules::apply(entry.gear, entry.role);
+    if mode.applies(entry.role) {
+        let plan = crate::jungle_order::plan(entry.role, gear, &entry.slots, || {
+            crate::jungle_order::finished_boots(champion, entry.role)
+        });
+        let is_boot = |key: Option<&str>| key.is_some_and(crate::smart_builds::is_boots);
+        let first = plan.slots.first().is_some_and(|slot| is_boot(slot.key.as_deref())).then_some("Boots");
+        let conflict = if let Some(slot) = plan.skipped {
+            Some(format!("Slot {} skipped", slot + 1))
+        } else if !plan.unavailable.is_empty() {
+            Some("Classic pin inactive".to_owned())
+        } else if !plan.duplicate_boots.is_empty() {
+            Some("Duplicate boots skipped".to_owned())
+        } else if gear.retribution != crate::role_gear::Retribution::None
+            && !plan.slots.iter().any(|slot| is_boot(slot.key.as_deref()))
+        {
+            Some("No footwear slot".to_owned())
+        } else {
+            None
         };
-        ctx.ui_set_properties(&format!("{path}.gear_jungle"), &super::button_text(&jungle_label, 13, false));
-        ctx.ui_set_visible(&format!("{path}.gear_jungle"), jungle);
-        ctx.ui_set_properties(&format!("{path}.gear_roam"), &super::button_text(&format!("Roam · {}", entry.gear.roam.label()), 13, false));
-        ctx.ui_set_visible(&format!("{path}.gear_roam"), roam);
-        for old in ["gear_boots", "gear_first"] {
-            ctx.ui_set_visible(&format!("{path}.{old}"), false);
-        }
-        let mut hint = mode.label().to_owned();
-        let gear = crate::first_slot_rules::apply(entry.gear, entry.role);
-        if let Some(champion) = entry.champion.as_deref() {
-            if mode.applies(entry.role) {
-                let plan = crate::jungle_order::plan(entry.role, gear, &entry.slots, || {
-                    crate::jungle_order::finished_boots(champion, entry.role)
-                });
-                if plan.slots.first().and_then(|slot| slot.key.as_deref()).is_some_and(crate::smart_builds::is_boots) {
-                    hint.push_str(" · First buy: Boots");
-                }
-                if let Some(slot) = plan.skipped {
-                    hint.push_str(&format!(" · Slot {} skipped", slot + 1));
-                } else if !plan.unavailable.is_empty() {
-                    hint.push_str(" · Classic pin inactive");
-                } else if !plan.duplicate_boots.is_empty() {
-                    hint.push_str(" · Duplicate boots skipped");
-                } else if gear.retribution != crate::role_gear::Retribution::None
-                    && !plan.slots.iter().filter_map(|slot| slot.key.as_deref()).any(crate::smart_builds::is_boots)
-                {
-                    hint.push_str(" · No footwear slot");
-                }
-            } else if gear.jungle_first && crate::role_gear::jungle_target(champion, entry.role, gear.jungle).is_some() {
-                hint.push_str(" · First buy: Hunter’s Knife");
-            } else if gear.roam_first && crate::role_gear::wants_roam_boots(entry.role, gear) {
-                hint.push_str(" · First buy: Boots");
-            }
-        }
-        ctx.ui_set_text(&format!("{path}.gear_hint"), &hint);
-        ctx.ui_set_properties(&format!("{path}.gear_hint"), "x:488px; width:760px;");
+        return (first, conflict);
+    }
+    if gear.jungle_first && crate::role_gear::jungle_target(champion, entry.role, gear.jungle).is_some() {
+        (Some("Hunter’s Knife"), None)
+    } else if gear.roam_first && crate::role_gear::wants_roam_boots(entry.role, gear) {
+        (Some("Boots"), None)
+    } else {
+        (None, None)
     }
 }
 
@@ -2318,11 +2351,13 @@ fn row_source(row: usize) -> String {
          }}\n"
     ));
 
-    source.push_str(&format!("#gear_jungle:color_icon_button {{ @\"asset/base/style/main#tertiary_button\"; x:8px; y:48px; width:240px; height:28px; {} }}", super::button_text("Jungle: Auto", 13, false)));
-    source.push_str(&format!("#gear_roam:color_icon_button {{ @\"asset/base/style/main#tertiary_button\"; x:258px; y:48px; width:220px; height:28px; {} }}", super::button_text("Roam: Auto", 13, false)));
-    source.push_str("#gear_boots:color_icon_button { @\"asset/base/style/main#tertiary_button\"; x: 488px; y: 48px; width: 160px; height: 28px; text: { text: \"Roam First: On\"; size: 13; } }\n");
-    source.push_str("#gear_first:color_icon_button { @\"asset/base/style/main#tertiary_button\"; x: 658px; y: 48px; width: 160px; height: 28px; text: { text: \"Jungle First: Off\"; size: 13; } }\n");
-    source.push_str("#gear_hint:label { x: 830px; y: 54px; width: 220px; height: 20px; text: \"Six slots. Click gear to cycle.\"; size: 12; color: #a5a5abff; }\n");
+    for (name, x) in [("gear_jungle", 8), ("gear_roam", 218)] {
+        let text = super::button_text("Auto", 13, false);
+        source.push_str(&format!(
+            "#{name}:color_icon_button {{ @\"asset/base/style/main#tertiary_button\"; x:{x}px; y:49px; width:200px; height:28px; {text} }}\n"
+        ));
+    }
+    source.push_str("#gear_hint:label { x:434px; y:49px; width:550px; height:28px; align_y:Center; size:13; color:#aeb9cbff; ignore_event:true; }\n");
     source.push_str("}\n");
     source
 }
@@ -2423,7 +2458,7 @@ fn entry_source(index: usize, entry: &ListEntry) -> String {
                  hint: \"{hint}\";\n\
                  {icon}\
                  }}",
-                item.name
+                sanitize(&item.name)
             )
         }
     }
@@ -2530,7 +2565,7 @@ fn header_source(slot: usize) -> String {
          x: {x}px;\n\
          width: {w}px;\n\
          height: 32px;\n\
-         align_x: Left;\n\
+         align_x: Center;\n\
          align_y: Center;\n\
          size: 13;\n\
          color: #a5a5abff;\n\
@@ -2551,7 +2586,7 @@ fn sync_column_headers(ctx: &mut StableClient<'_>) {
     );
     ctx.ui_set_properties(
         &format!("{}.c_role", colheader_path()),
-        &format!("x: {}px; width: {ROLE_W}px;", role_x()),
+        &format!("x: {}px; width: {ROLE_W}px; align_x: Center;", role_x()),
     );
     for slot in 0..picker_slots() {
         let path = format!("{}.c_item{}", colheader_path(), slot + 1);
@@ -2563,7 +2598,7 @@ fn sync_column_headers(ctx: &mut StableClient<'_>) {
             ctx.ui_set_properties(
                 &path,
                 &format!(
-                    "x: {}px; width: {}px; text: \"{label}\";",
+                    "x: {}px; width: {}px; align_x: Center; text: \"{label}\";",
                     combo_x(slot),
                     combo_w()
                 ),
@@ -3141,31 +3176,40 @@ fn keep_matchup(ctx: &mut StableClient<'_>) {
 // Places a floating list under the control that opened it, or above where there
 // is no room below. The anchor comes from `ui_node_rect` (layout design space),
 // since rows scroll.
-fn place_list(ctx: &mut StableClient<'_>, panel: &str, anchor: &str, width: i32) -> (i32, i32) {
+fn place_list(ctx: &mut StableClient<'_>, panel: &str, anchor: &str, width: i32, searchable: bool) {
     let Some((x, y, _, h)) = ctx.ui_node_rect(anchor).filter(|rect| rect.3 > 0.0) else {
-        return (0, 0);
+        return;
     };
     let (x, y, h) = (x.round() as i32, y.round() as i32, h.round() as i32);
+    let list_inset = if searchable { 49 } else { 6 };
+    let desired_height = if searchable { LIST_H } else { ROLE_LIST_H };
 
     let (left_edge, top_edge, right_edge, bottom_edge) = ctx.ui_node_rect(paths().popup)
-        .filter(|(_, _, w, h)| *w >= width as f32 + 16.0 && *h >= LIST_H as f32 + 16.0)
+        .filter(|(_, _, w, h)| *w >= width as f32 + 16.0 && *h >= 140.0)
         .map(|(x, y, w, h)| {
             ((x as i32 + 8).max(8), (y as i32 + 8).max(8),
                 ((x + w) as i32 - 8).min(CANVAS_W - 8), ((y + h) as i32 - 8).min(CANVAS_H - 8))
         })
         .unwrap_or((8, 8, CANVAS_W - 8, CANVAS_H - 8));
+    let bottom_edge = ctx.ui_node_rect(paths().footer)
+        .map(|(_, y, _, _)| y.round() as i32 - 8)
+        .filter(|edge| *edge >= top_edge + 115)
+        .map_or(bottom_edge, |edge| edge.min(bottom_edge));
     let below = y + h + 4;
-    let top = if below + LIST_H <= bottom_edge {
-        below.max(top_edge)
+    let above = y - 4;
+    let height = desired_height.min(bottom_edge - top_edge);
+    let top = if below + height <= bottom_edge {
+        below
     } else {
-        (y - LIST_H - 4).max(top_edge)
-    };
-    let left = x.min(right_edge - width).max(left_edge);
-
+        above - height
+    }.clamp(top_edge, bottom_edge - height);
+    let left = x.clamp(left_edge, right_edge - width);
     let (origin_x, origin_y) = host_origin(ctx);
     let (local_left, local_top) = (left - origin_x, top - origin_y);
-    if !ctx.ui_set_properties(panel, &format!("x: {local_left}px; y: {local_top}px;")) {}
-    (left, top)
+    ctx.ui_set_properties(panel, &format!("x:{local_left}px; y:{local_top}px; height:{height}px;"));
+    ctx.ui_set_properties(&format!("{panel}.panel"), &format!("height:{height}px;"));
+    let scroll_height = height - list_inset;
+    ctx.ui_set_properties(&format!("{panel}.list"), &format!("height:{scroll_height}px;"));
 }
 
 // Origin of the editor's host in `ui_node_rect`'s absolute space, to take off
@@ -3181,7 +3225,7 @@ fn host_origin(ctx: &StableClient<'_>) -> (i32, i32) {
 // Shows the item list under the slot that was clicked, unsearched, with the
 // slot's current pick ticked.
 fn open_item_list(ctx: &mut StableClient<'_>, entries: &[ListEntry], row: usize, slot: usize) {
-    place_list(ctx, itemlist_path(), &combo_path(row, slot), LIST_W);
+    place_list(ctx, itemlist_path(), &combo_path(row, slot), LIST_W, true);
 
     clear_list_search(ctx, itemlist_search_path());
     fill_item_list(ctx, entries, "");
@@ -3196,7 +3240,7 @@ fn open_item_list(ctx: &mut StableClient<'_>, entries: &[ListEntry], row: usize,
 // Shows the champion list under the row's champion button, unsearched, with
 // the row's current champion ticked.
 fn open_champ_list(ctx: &mut StableClient<'_>, champions: &[ChampionChoice], row: usize) {
-    place_list(ctx, champlist_path(), &champ_path(row), CHAMP_LIST_W);
+    place_list(ctx, champlist_path(), &champ_path(row), CHAMP_LIST_W, true);
 
     clear_list_search(ctx, champlist_search_path());
     fill_champ_list(ctx, champions, "");
@@ -3228,17 +3272,19 @@ fn item_matches(entries: &[ListEntry], search: &str) -> Vec<usize> {
             ListEntry::Clear => { if search.is_empty() { shown.push(index); } }
             ListEntry::Header(_) => header = Some(index),
             ListEntry::Item(item) if mode.allows(&item.key) => {
-                let effect = crate::patches::text::base_option(&item.key)
-                    .unwrap_or_default().to_lowercase();
-                let category = item.category.to_lowercase();
-                let name = item.name.to_lowercase();
-                let key = item.key.replace('_', " ");
-                if name_search::starts_with(&item.name, search)
-                    || query.split_whitespace().all(|word| {
+                let matches = || {
+                    let effect = crate::patches::text::base_option(&item.key)
+                        .unwrap_or_default().to_lowercase();
+                    let category = item.category.to_lowercase();
+                    let name = item.name.to_lowercase();
+                    let key = item.key.replace('_', " ");
+                    query.split_whitespace().all(|word| {
                         name.contains(word) || key.contains(word)
                             || category.contains(word) || effect.contains(word)
+                            || (word == "legacy" && crate::mlbb::legacy_label(&item.key))
                     })
-                {
+                };
+                if query.is_empty() || name_search::starts_with(&item.name, search) || matches() {
                     shown.extend(header.take());
                     shown.push(index);
                 }
@@ -3449,7 +3495,7 @@ fn sync_language(ctx: &mut StableClient<'_>) {
 
 // Opens the role list under a row's Role button.
 fn open_role_list(ctx: &mut StableClient<'_>, row: usize) {
-    place_list(ctx, rolelist_path(), &role_path(row), ROLE_LIST_W);
+    place_list(ctx, rolelist_path(), &role_path(row), ROLE_LIST_W, false);
 
     let current = snapshot_rows()
         .get(row)

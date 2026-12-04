@@ -1,13 +1,19 @@
-# MLBB Items v1.7.0
+# MLBB Items v1.8.0-rc.1
 
 MLBB Items brings Mobile Legends equipment to **Teamfight Manager 2 v0.7.4** on Windows. Plan six-slot builds, adjust item stats and passives, and choose how junglers gear up in your career.
 
 ## Install or update
 
-1. Download `MLBB_Items_TFM2_0.7.4_v1.7.0_Windows.zip` from [GitHub Releases](https://github.com/Bl0rryFac3/mlbb_items_tfm2/releases).
+1. Download the `MLBB_Items_TFM2_0.7.4_v1.8.0-rc.1_Windows.zip` test build.
 2. Close the game and back up your save and any MLBB Items presets you want to keep.
 3. Move your old `mlbb_items` folder out of `mods`, then extract the ZIP so you have `mods/mlbb_items/mod.mod_info`.
 4. Start the game, disable Riot Items, enable **MLBB Items**, and restart. If items are missing when you open a career, save it, return to the title screen, and load it again. The **Mods** column should show **Match**.
+
+## Restored Legacy equipment
+
+Great Sword and Wild Sword open a route into Evil Hunter. Spirit Wheel builds into Soul Scroll, and the two share a Soul Steal counter. The update also restores Ancient Ghostatue, Wizard Boots, Boots of Tranquility, Disaster Truncheon, Iron Mask, and Courage Bulwark.
+
+Search **Legacy** in Item Info or the build picker. Iron Mask’s assist gold requires a Support wearer. Wizard Boots and the mask line share one assist-gold cap. Both footwear choices can carry a jungle or roam blessing depending on the champion’s role.
 
 ## Choose a jungle mode
 

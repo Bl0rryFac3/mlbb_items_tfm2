@@ -7,8 +7,8 @@ spec=json.loads((R/'catalog/equipment.json').read_text());mechanics=json.loads((
 raw=json.loads((R/'catalog/arena-import.json').read_text());raw['mlbb_dagger']=raw['dagger']
 keys={s['key'] for s in spec}|{'mythical_'+s['key'] for s in spec if s['mythical']}
 meta=json.loads((R/'mod.mod_info').read_text())
-expected = 169
-pairs = 58
+expected = 183
+pairs = 61
 body = (R/'src/mlbb_registration.rs').read_text()
 order = re.findall(r'let key = "([^"]+)";', body)
 frozen = json.loads((R/'catalog/rc22_registry_order.json').read_text())
@@ -19,6 +19,9 @@ assert order[len(frozen):]==[
  'calamity_reaper','mythical_calamity_reaper','scarlet_phantom','mythical_scarlet_phantom',
  'shadow_twinblades','mythical_shadow_twinblades','ice_force','mythical_ice_force',
  'bloodthirsty_king','mythical_bloodthirsty_king',
+ 'great_sword','wild_sword','spirit_wheel','soul_scroll','mythical_soul_scroll',
+ 'ancient_ghostatue','mythical_ancient_ghostatue','wizard_boots','boots_of_tranquility',
+ 'disaster_truncheon','mythical_disaster_truncheon','iron_mask','courage_bulwark','evil_hunter',
 ]
 by_key = {item['key']:item for item in spec}
 forges = json.loads((R/'catalog/forged_components.json').read_text())
@@ -34,7 +37,14 @@ for forge in forges:
   assert parent['tier'] < child['tier'] and parent['price'] < child['price']
   assert all(value <= child['stats'].get(stat, 0) for stat, value in parent['stats'].items()), (parent['key'], child['key'])
 assert len([s for s in spec if s['mythical']])==pairs
-assert len([s for s in spec if s['boots'] and s['tier']==3])==7
+assert len([s for s in spec if s['boots'] and s['tier']==3])==9
+for item in spec[-11:]:
+ assert item['restored_legacy']
+ for parent_key in item['previous']:
+  parent = by_key[parent_key]
+  assert item['key'] in parent['next']
+  assert parent['tier'] < item['tier'] and parent['price'] < item['price']
+  assert all(value <= item['stats'].get(stat, 0) for stat, value in parent['stats'].items())
 assert not set(json.loads((R/'catalog/exclusions.json').read_text()))&keys
 assert 'dagger' not in keys and 'mlbb_dagger' in keys
 assert 'radiant_armor' in keys and 'mythical_radiant_armor' in keys

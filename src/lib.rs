@@ -19,6 +19,7 @@ mod role_gear;
 mod first_slot_rules;
 mod jungle_mode;
 mod jungle_order;
+mod legacy_gear;
 mod retribution;
 mod smart_builds;
 mod tactics;

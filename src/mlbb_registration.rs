@@ -168,6 +168,20 @@ fn make_ice_force(config: &crate::config::ItemConfig) -> MlbbItem { make("ice_fo
 fn make_mythical_ice_force(config: &crate::config::ItemConfig) -> MlbbItem { make("ice_force", true, Some(config)) }
 fn make_bloodthirsty_king(config: &crate::config::ItemConfig) -> MlbbItem { make("bloodthirsty_king", false, Some(config)) }
 fn make_mythical_bloodthirsty_king(config: &crate::config::ItemConfig) -> MlbbItem { make("bloodthirsty_king", true, Some(config)) }
+fn make_great_sword(config: &crate::config::ItemConfig) -> MlbbItem { make("great_sword", false, Some(config)) }
+fn make_wild_sword(config: &crate::config::ItemConfig) -> MlbbItem { make("wild_sword", false, Some(config)) }
+fn make_spirit_wheel(config: &crate::config::ItemConfig) -> MlbbItem { make("spirit_wheel", false, Some(config)) }
+fn make_soul_scroll(config: &crate::config::ItemConfig) -> MlbbItem { make("soul_scroll", false, Some(config)) }
+fn make_mythical_soul_scroll(config: &crate::config::ItemConfig) -> MlbbItem { make("soul_scroll", true, Some(config)) }
+fn make_ancient_ghostatue(config: &crate::config::ItemConfig) -> MlbbItem { make("ancient_ghostatue", false, Some(config)) }
+fn make_mythical_ancient_ghostatue(config: &crate::config::ItemConfig) -> MlbbItem { make("ancient_ghostatue", true, Some(config)) }
+fn make_wizard_boots(config: &crate::config::ItemConfig) -> MlbbItem { make("wizard_boots", false, Some(config)) }
+fn make_boots_of_tranquility(config: &crate::config::ItemConfig) -> MlbbItem { make("boots_of_tranquility", false, Some(config)) }
+fn make_disaster_truncheon(config: &crate::config::ItemConfig) -> MlbbItem { make("disaster_truncheon", false, Some(config)) }
+fn make_mythical_disaster_truncheon(config: &crate::config::ItemConfig) -> MlbbItem { make("disaster_truncheon", true, Some(config)) }
+fn make_iron_mask(config: &crate::config::ItemConfig) -> MlbbItem { make("iron_mask", false, Some(config)) }
+fn make_courage_bulwark(config: &crate::config::ItemConfig) -> MlbbItem { make("courage_bulwark", false, Some(config)) }
+fn make_evil_hunter(config: &crate::config::ItemConfig) -> MlbbItem { make("evil_hunter", false, Some(config)) }
 pub fn register(reg: &mut StableMod, configs: &std::collections::HashMap<String, crate::config::ItemConfig>) {
 let mut sustain = std::collections::HashMap::new();
 { let key = "berserkers_fury"; let item = make("berserkers_fury", false, configs.get(key));
@@ -1184,5 +1198,89 @@ crate::item_stats::note_registered(key, item.tier()); crate::smart_builds::note_
 crate::route_choice::note_mod_item(key, &item); crate::match_builds::note_mod_item(key, &item);
 if is_final_key(key) { crate::strategy_ui::note_final_item(key); }
 crate::patches::note_mod_item(key, &item, make_mythical_bloodthirsty_king, |item| item.stats); reg.add_item(crate::perf::timed(key, item, make_mythical_bloodthirsty_king)); }
+{ let key = "great_sword"; let item = make("great_sword", false, configs.get(key));
+if rules::sustain_kind(key).is_some() { sustain.insert(key.to_owned(), item.stats.vamp.max(0) as usize); }
+crate::item_stats::note_registered(key, item.tier()); crate::smart_builds::note_mod_item(key, &item);
+crate::route_choice::note_mod_item(key, &item); crate::match_builds::note_mod_item(key, &item);
+if is_final_key(key) { crate::strategy_ui::note_final_item(key); }
+crate::patches::note_mod_item(key, &item, make_great_sword, |item| item.stats); reg.add_item(crate::perf::timed(key, item, make_great_sword)); }
+{ let key = "wild_sword"; let item = make("wild_sword", false, configs.get(key));
+if rules::sustain_kind(key).is_some() { sustain.insert(key.to_owned(), item.stats.vamp.max(0) as usize); }
+crate::item_stats::note_registered(key, item.tier()); crate::smart_builds::note_mod_item(key, &item);
+crate::route_choice::note_mod_item(key, &item); crate::match_builds::note_mod_item(key, &item);
+if is_final_key(key) { crate::strategy_ui::note_final_item(key); }
+crate::patches::note_mod_item(key, &item, make_wild_sword, |item| item.stats); reg.add_item(crate::perf::timed(key, item, make_wild_sword)); }
+{ let key = "spirit_wheel"; let item = make("spirit_wheel", false, configs.get(key));
+if rules::sustain_kind(key).is_some() { sustain.insert(key.to_owned(), item.stats.vamp.max(0) as usize); }
+crate::item_stats::note_registered(key, item.tier()); crate::smart_builds::note_mod_item(key, &item);
+crate::route_choice::note_mod_item(key, &item); crate::match_builds::note_mod_item(key, &item);
+if is_final_key(key) { crate::strategy_ui::note_final_item(key); }
+crate::patches::note_mod_item(key, &item, make_spirit_wheel, |item| item.stats); reg.add_item(crate::perf::timed(key, item, make_spirit_wheel)); }
+{ let key = "soul_scroll"; let item = make("soul_scroll", false, configs.get(key));
+if rules::sustain_kind(key).is_some() { sustain.insert(key.to_owned(), item.stats.vamp.max(0) as usize); }
+crate::item_stats::note_registered(key, item.tier()); crate::smart_builds::note_mod_item(key, &item);
+crate::route_choice::note_mod_item(key, &item); crate::match_builds::note_mod_item(key, &item);
+if is_final_key(key) { crate::strategy_ui::note_final_item(key); }
+crate::patches::note_mod_item(key, &item, make_soul_scroll, |item| item.stats); reg.add_item(crate::perf::timed(key, item, make_soul_scroll)); }
+{ let key = "mythical_soul_scroll"; let item = make("soul_scroll", true, configs.get(key));
+if rules::sustain_kind(key).is_some() { sustain.insert(key.to_owned(), item.stats.vamp.max(0) as usize); }
+crate::item_stats::note_registered(key, item.tier()); crate::smart_builds::note_mod_item(key, &item);
+crate::route_choice::note_mod_item(key, &item); crate::match_builds::note_mod_item(key, &item);
+if is_final_key(key) { crate::strategy_ui::note_final_item(key); }
+crate::patches::note_mod_item(key, &item, make_mythical_soul_scroll, |item| item.stats); reg.add_item(crate::perf::timed(key, item, make_mythical_soul_scroll)); }
+{ let key = "ancient_ghostatue"; let item = make("ancient_ghostatue", false, configs.get(key));
+if rules::sustain_kind(key).is_some() { sustain.insert(key.to_owned(), item.stats.vamp.max(0) as usize); }
+crate::item_stats::note_registered(key, item.tier()); crate::smart_builds::note_mod_item(key, &item);
+crate::route_choice::note_mod_item(key, &item); crate::match_builds::note_mod_item(key, &item);
+if is_final_key(key) { crate::strategy_ui::note_final_item(key); }
+crate::patches::note_mod_item(key, &item, make_ancient_ghostatue, |item| item.stats); reg.add_item(crate::perf::timed(key, item, make_ancient_ghostatue)); }
+{ let key = "mythical_ancient_ghostatue"; let item = make("ancient_ghostatue", true, configs.get(key));
+if rules::sustain_kind(key).is_some() { sustain.insert(key.to_owned(), item.stats.vamp.max(0) as usize); }
+crate::item_stats::note_registered(key, item.tier()); crate::smart_builds::note_mod_item(key, &item);
+crate::route_choice::note_mod_item(key, &item); crate::match_builds::note_mod_item(key, &item);
+if is_final_key(key) { crate::strategy_ui::note_final_item(key); }
+crate::patches::note_mod_item(key, &item, make_mythical_ancient_ghostatue, |item| item.stats); reg.add_item(crate::perf::timed(key, item, make_mythical_ancient_ghostatue)); }
+{ let key = "wizard_boots"; let item = make("wizard_boots", false, configs.get(key));
+if rules::sustain_kind(key).is_some() { sustain.insert(key.to_owned(), item.stats.vamp.max(0) as usize); }
+crate::item_stats::note_registered(key, item.tier()); crate::smart_builds::note_mod_item(key, &item);
+crate::route_choice::note_mod_item(key, &item); crate::match_builds::note_mod_item(key, &item);
+if is_final_key(key) { crate::strategy_ui::note_final_item(key); }
+crate::patches::note_mod_item(key, &item, make_wizard_boots, |item| item.stats); reg.add_item(crate::perf::timed(key, item, make_wizard_boots)); }
+{ let key = "boots_of_tranquility"; let item = make("boots_of_tranquility", false, configs.get(key));
+if rules::sustain_kind(key).is_some() { sustain.insert(key.to_owned(), item.stats.vamp.max(0) as usize); }
+crate::item_stats::note_registered(key, item.tier()); crate::smart_builds::note_mod_item(key, &item);
+crate::route_choice::note_mod_item(key, &item); crate::match_builds::note_mod_item(key, &item);
+if is_final_key(key) { crate::strategy_ui::note_final_item(key); }
+crate::patches::note_mod_item(key, &item, make_boots_of_tranquility, |item| item.stats); reg.add_item(crate::perf::timed(key, item, make_boots_of_tranquility)); }
+{ let key = "disaster_truncheon"; let item = make("disaster_truncheon", false, configs.get(key));
+if rules::sustain_kind(key).is_some() { sustain.insert(key.to_owned(), item.stats.vamp.max(0) as usize); }
+crate::item_stats::note_registered(key, item.tier()); crate::smart_builds::note_mod_item(key, &item);
+crate::route_choice::note_mod_item(key, &item); crate::match_builds::note_mod_item(key, &item);
+if is_final_key(key) { crate::strategy_ui::note_final_item(key); }
+crate::patches::note_mod_item(key, &item, make_disaster_truncheon, |item| item.stats); reg.add_item(crate::perf::timed(key, item, make_disaster_truncheon)); }
+{ let key = "mythical_disaster_truncheon"; let item = make("disaster_truncheon", true, configs.get(key));
+if rules::sustain_kind(key).is_some() { sustain.insert(key.to_owned(), item.stats.vamp.max(0) as usize); }
+crate::item_stats::note_registered(key, item.tier()); crate::smart_builds::note_mod_item(key, &item);
+crate::route_choice::note_mod_item(key, &item); crate::match_builds::note_mod_item(key, &item);
+if is_final_key(key) { crate::strategy_ui::note_final_item(key); }
+crate::patches::note_mod_item(key, &item, make_mythical_disaster_truncheon, |item| item.stats); reg.add_item(crate::perf::timed(key, item, make_mythical_disaster_truncheon)); }
+{ let key = "iron_mask"; let item = make("iron_mask", false, configs.get(key));
+if rules::sustain_kind(key).is_some() { sustain.insert(key.to_owned(), item.stats.vamp.max(0) as usize); }
+crate::item_stats::note_registered(key, item.tier()); crate::smart_builds::note_mod_item(key, &item);
+crate::route_choice::note_mod_item(key, &item); crate::match_builds::note_mod_item(key, &item);
+if is_final_key(key) { crate::strategy_ui::note_final_item(key); }
+crate::patches::note_mod_item(key, &item, make_iron_mask, |item| item.stats); reg.add_item(crate::perf::timed(key, item, make_iron_mask)); }
+{ let key = "courage_bulwark"; let item = make("courage_bulwark", false, configs.get(key));
+if rules::sustain_kind(key).is_some() { sustain.insert(key.to_owned(), item.stats.vamp.max(0) as usize); }
+crate::item_stats::note_registered(key, item.tier()); crate::smart_builds::note_mod_item(key, &item);
+crate::route_choice::note_mod_item(key, &item); crate::match_builds::note_mod_item(key, &item);
+if is_final_key(key) { crate::strategy_ui::note_final_item(key); }
+crate::patches::note_mod_item(key, &item, make_courage_bulwark, |item| item.stats); reg.add_item(crate::perf::timed(key, item, make_courage_bulwark)); }
+{ let key = "evil_hunter"; let item = make("evil_hunter", false, configs.get(key));
+if rules::sustain_kind(key).is_some() { sustain.insert(key.to_owned(), item.stats.vamp.max(0) as usize); }
+crate::item_stats::note_registered(key, item.tier()); crate::smart_builds::note_mod_item(key, &item);
+crate::route_choice::note_mod_item(key, &item); crate::match_builds::note_mod_item(key, &item);
+if is_final_key(key) { crate::strategy_ui::note_final_item(key); }
+crate::patches::note_mod_item(key, &item, make_evil_hunter, |item| item.stats); reg.add_item(crate::perf::timed(key, item, make_evil_hunter)); }
 rules::register_sustain(sustain);
 }

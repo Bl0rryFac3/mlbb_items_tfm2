@@ -57,7 +57,7 @@ build_editor:empty {
           right: 15px;
           bottom: 5px;
         }
-        placeholder: "filter by champion...";
+        placeholder: "Search champions...";
         max_length: 240;
 
         #icon:image {
@@ -109,7 +109,7 @@ build_editor:empty {
         align_y: Center;
         size: 13;
         color: #a5a5abff;
-        text: "Builds are per champion. A blank slot is filled by the game, in the AI's own pick order.";
+        text: "Empty slots use automatic picks.";
       }
     }
 
@@ -508,7 +508,7 @@ build_editor:empty {
         right: 10px;
         bottom: 4px;
       }
-      placeholder: "Search item name...";
+      placeholder: "Search equipment…";
       max_length: 40;
 
       #icon:image {

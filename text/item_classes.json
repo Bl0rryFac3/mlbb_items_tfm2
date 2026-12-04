@@ -63,5 +63,16 @@
   "shadow_twinblades": "Mage",
   "ice_force": "Marksman",
   "bloodthirsty_king": "Tank",
-  "twilight_armor": "Tank"
+  "twilight_armor": "Tank",
+  "great_sword": "Fighter",
+  "wild_sword": "Marksman",
+  "spirit_wheel": "Mage",
+  "soul_scroll": "Mage",
+  "ancient_ghostatue": "Tank",
+  "wizard_boots": "Boots",
+  "boots_of_tranquility": "Boots",
+  "disaster_truncheon": "Mage",
+  "iron_mask": "Support",
+  "courage_bulwark": "Support",
+  "evil_hunter": "Marksman"
 }

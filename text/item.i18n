@@ -732,6 +732,62 @@
       "name": "Mythical Bloodthirsty King",
       "option": "\n<#ff7a3eff>Bloodlust<>: A hero kill or assist restores <#e8a800ff>15%<> maximum HP over <#e8a800ff>3s<>. Cooldown: <#e8a800ff>10s<>."
     },
+    "great_sword": {
+      "name": "Great Sword",
+      "option": ""
+    },
+    "wild_sword": {
+      "name": "Wild Sword",
+      "option": ""
+    },
+    "spirit_wheel": {
+      "name": "Spirit Wheel",
+      "option": "\n<#ff7a3eff>Soul Steal<>: Gain <#e8a800ff>5<> Soul stacks per champion kill and <#e8a800ff>3<> per assist. Convert <#e8a800ff>15<> stacks into <#e8a800ff>6<> <#a974ffff>Magic Power<>, up to <#e8a800ff>12<> bonus <#a974ffff>Magic Power<>. Death clears unconverted stacks. Shares progress with Soul Scroll."
+    },
+    "soul_scroll": {
+      "name": "Soul Scroll",
+      "option": "\n<#ff7a3eff>Soul Steal<>: Gain <#e8a800ff>5<> Soul stacks per champion kill and <#e8a800ff>3<> per assist. Convert <#e8a800ff>15<> stacks into <#e8a800ff>6<> <#a974ffff>Magic Power<>, up to <#e8a800ff>18<> bonus <#a974ffff>Magic Power<>. Death clears unconverted stacks. Shares progress with Spirit Wheel."
+    },
+    "mythical_soul_scroll": {
+      "name": "Mythical Soul Scroll",
+      "option": "\n<#ff7a3eff>Soul Steal<>: Gain <#e8a800ff>5<> Soul stacks per champion kill and <#e8a800ff>3<> per assist. Convert <#e8a800ff>15<> stacks into <#e8a800ff>6<> <#a974ffff>Magic Power<>, up to <#e8a800ff>18<> bonus <#a974ffff>Magic Power<>. Death clears unconverted stacks. Shares progress with Spirit Wheel."
+    },
+    "ancient_ghostatue": {
+      "name": "Ancient Ghostatue",
+      "option": "\n<#ff7a3eff>Runner<>: After <#e8a800ff>5s<> without attacking or taking damage, gain <#e8a800ff>12%<> <#92dc7bff>Movement Speed<>. When worn with Rapid Boots, use the stronger out-of-combat bonus."
+    },
+    "mythical_ancient_ghostatue": {
+      "name": "Mythical Ancient Ghostatue",
+      "option": "\n<#ff7a3eff>Runner<>: After <#e8a800ff>5s<> without attacking or taking damage, gain <#e8a800ff>12%<> <#92dc7bff>Movement Speed<>. When worn with Rapid Boots, use the stronger out-of-combat bonus."
+    },
+    "wizard_boots": {
+      "name": "Wizard Boots",
+      "option": "\n<#ff7a3eff>Plunder<>: Gain <#e8a800ff>6<> gold per champion assist. Shares a <#e8a800ff>48<> gold match cap with Iron Mask and Courage Bulwark. Active Roam and jungle item income take priority."
+    },
+    "boots_of_tranquility": {
+      "name": "Boots of Tranquility",
+      "option": "\n<#ff7a3eff>Bless<>: Gain <#e8a800ff>10%<> increased <#92dc7bff>healing<> received. With Oracle, use the stronger <#92dc7bff>healing<> bonus. Oracle still improves <#92dc7bff>shields<>."
+    },
+    "disaster_truncheon": {
+      "name": "Disaster Truncheon",
+      "option": "\n<#ff7a3eff>The Dead<>: Magic skill hits against champions reduce their Magic Resist by <#e8a800ff>8<> for <#e8a800ff>3s<>. With Genius Wand, only the strongest reduction applies."
+    },
+    "mythical_disaster_truncheon": {
+      "name": "Mythical Disaster Truncheon",
+      "option": "\n<#ff7a3eff>The Dead<>: Magic skill hits against champions reduce their Magic Resist by <#e8a800ff>8<> for <#e8a800ff>3s<>. With Genius Wand, only the strongest reduction applies."
+    },
+    "iron_mask": {
+      "name": "Iron Mask",
+      "option": "\n<#ff7a3eff>Devotion<>: In the Support role, gain <#e8a800ff>4<> gold per champion assist. Shares a <#e8a800ff>48<> gold match cap with Wizard Boots and Courage Bulwark. Active Roam and jungle item income take priority."
+    },
+    "courage_bulwark": {
+      "name": "Courage Bulwark",
+      "option": "\n<#ff7a3eff>Devotion<>: In the Support role, gain <#e8a800ff>4<> gold per champion assist. Shares a <#e8a800ff>48<> gold match cap with Wizard Boots and Iron Mask. Active Roam and jungle item income take priority.\n<#ff7a3eff>Bravery<>: Allies within <#e8a800ff>55<> range gain <#e8a800ff>5%<> Attack and <#a974ffff>Magic Power<>. Encourage takes priority. At an enemy tower, nearby ally minions take <#e8a800ff>8%<> less damage."
+    },
+    "evil_hunter": {
+      "name": "Evil Hunter",
+      "option": "\n<#ff7a3eff>Lifebane<>: Basic hits on champions reduce <#92dc7bff>healing<> and new <#92dc7bff>shields<> by <#e8a800ff>40%<> for <#e8a800ff>2s<>. Shares Lifebane with other anti-heal items.\n<#ff7a3eff>Buster<>: Basic attacks deal <#e8a800ff>8%<> more damage to enemy towers.\n<#e8a800ff>+8<> <#d94c49ff>Physical Penetration<>."
+    },
     "ironsword": {
       "name": "[TFM2] Ironsword"
     },
@@ -1555,6 +1611,62 @@
     "mythical_bloodthirsty_king": {
       "name": "Mythical Bloodthirsty King",
       "option": "\n<#ff7a3eff>Bloodlust<>: A hero kill or assist restores <#e8a800ff>15%<> maximum HP over <#e8a800ff>3s<>. Cooldown: <#e8a800ff>10s<>."
+    },
+    "great_sword": {
+      "name": "Great Sword",
+      "option": ""
+    },
+    "wild_sword": {
+      "name": "Wild Sword",
+      "option": ""
+    },
+    "spirit_wheel": {
+      "name": "Spirit Wheel",
+      "option": "\n<#ff7a3eff>Soul Steal<>: Gain <#e8a800ff>5<> Soul stacks per champion kill and <#e8a800ff>3<> per assist. Convert <#e8a800ff>15<> stacks into <#e8a800ff>6<> <#a974ffff>Magic Power<>, up to <#e8a800ff>12<> bonus <#a974ffff>Magic Power<>. Death clears unconverted stacks. Shares progress with Soul Scroll."
+    },
+    "soul_scroll": {
+      "name": "Soul Scroll",
+      "option": "\n<#ff7a3eff>Soul Steal<>: Gain <#e8a800ff>5<> Soul stacks per champion kill and <#e8a800ff>3<> per assist. Convert <#e8a800ff>15<> stacks into <#e8a800ff>6<> <#a974ffff>Magic Power<>, up to <#e8a800ff>18<> bonus <#a974ffff>Magic Power<>. Death clears unconverted stacks. Shares progress with Spirit Wheel."
+    },
+    "mythical_soul_scroll": {
+      "name": "Mythical Soul Scroll",
+      "option": "\n<#ff7a3eff>Soul Steal<>: Gain <#e8a800ff>5<> Soul stacks per champion kill and <#e8a800ff>3<> per assist. Convert <#e8a800ff>15<> stacks into <#e8a800ff>6<> <#a974ffff>Magic Power<>, up to <#e8a800ff>18<> bonus <#a974ffff>Magic Power<>. Death clears unconverted stacks. Shares progress with Spirit Wheel."
+    },
+    "ancient_ghostatue": {
+      "name": "Ancient Ghostatue",
+      "option": "\n<#ff7a3eff>Runner<>: After <#e8a800ff>5s<> without attacking or taking damage, gain <#e8a800ff>12%<> <#92dc7bff>Movement Speed<>. When worn with Rapid Boots, use the stronger out-of-combat bonus."
+    },
+    "mythical_ancient_ghostatue": {
+      "name": "Mythical Ancient Ghostatue",
+      "option": "\n<#ff7a3eff>Runner<>: After <#e8a800ff>5s<> without attacking or taking damage, gain <#e8a800ff>12%<> <#92dc7bff>Movement Speed<>. When worn with Rapid Boots, use the stronger out-of-combat bonus."
+    },
+    "wizard_boots": {
+      "name": "Wizard Boots",
+      "option": "\n<#ff7a3eff>Plunder<>: Gain <#e8a800ff>6<> gold per champion assist. Shares a <#e8a800ff>48<> gold match cap with Iron Mask and Courage Bulwark. Active Roam and jungle item income take priority."
+    },
+    "boots_of_tranquility": {
+      "name": "Boots of Tranquility",
+      "option": "\n<#ff7a3eff>Bless<>: Gain <#e8a800ff>10%<> increased <#92dc7bff>healing<> received. With Oracle, use the stronger <#92dc7bff>healing<> bonus. Oracle still improves <#92dc7bff>shields<>."
+    },
+    "disaster_truncheon": {
+      "name": "Disaster Truncheon",
+      "option": "\n<#ff7a3eff>The Dead<>: Magic skill hits against champions reduce their Magic Resist by <#e8a800ff>8<> for <#e8a800ff>3s<>. With Genius Wand, only the strongest reduction applies."
+    },
+    "mythical_disaster_truncheon": {
+      "name": "Mythical Disaster Truncheon",
+      "option": "\n<#ff7a3eff>The Dead<>: Magic skill hits against champions reduce their Magic Resist by <#e8a800ff>8<> for <#e8a800ff>3s<>. With Genius Wand, only the strongest reduction applies."
+    },
+    "iron_mask": {
+      "name": "Iron Mask",
+      "option": "\n<#ff7a3eff>Devotion<>: In the Support role, gain <#e8a800ff>4<> gold per champion assist. Shares a <#e8a800ff>48<> gold match cap with Wizard Boots and Courage Bulwark. Active Roam and jungle item income take priority."
+    },
+    "courage_bulwark": {
+      "name": "Courage Bulwark",
+      "option": "\n<#ff7a3eff>Devotion<>: In the Support role, gain <#e8a800ff>4<> gold per champion assist. Shares a <#e8a800ff>48<> gold match cap with Wizard Boots and Iron Mask. Active Roam and jungle item income take priority.\n<#ff7a3eff>Bravery<>: Allies within <#e8a800ff>55<> range gain <#e8a800ff>5%<> Attack and <#a974ffff>Magic Power<>. Encourage takes priority. At an enemy tower, nearby ally minions take <#e8a800ff>8%<> less damage."
+    },
+    "evil_hunter": {
+      "name": "Evil Hunter",
+      "option": "\n<#ff7a3eff>Lifebane<>: Basic hits on champions reduce <#92dc7bff>healing<> and new <#92dc7bff>shields<> by <#e8a800ff>40%<> for <#e8a800ff>2s<>. Shares Lifebane with other anti-heal items.\n<#ff7a3eff>Buster<>: Basic attacks deal <#e8a800ff>8%<> more damage to enemy towers.\n<#e8a800ff>+8<> <#d94c49ff>Physical Penetration<>."
     },
     "ironsword": {
       "name": "[TFM2] Ironsword"
@@ -2380,6 +2492,62 @@
       "name": "Mythical Bloodthirsty King",
       "option": "\n<#ff7a3eff>Bloodlust<>: A hero kill or assist restores <#e8a800ff>15%<> maximum HP over <#e8a800ff>3s<>. Cooldown: <#e8a800ff>10s<>."
     },
+    "great_sword": {
+      "name": "Great Sword",
+      "option": ""
+    },
+    "wild_sword": {
+      "name": "Wild Sword",
+      "option": ""
+    },
+    "spirit_wheel": {
+      "name": "Spirit Wheel",
+      "option": "\n<#ff7a3eff>Soul Steal<>: Gain <#e8a800ff>5<> Soul stacks per champion kill and <#e8a800ff>3<> per assist. Convert <#e8a800ff>15<> stacks into <#e8a800ff>6<> <#a974ffff>Magic Power<>, up to <#e8a800ff>12<> bonus <#a974ffff>Magic Power<>. Death clears unconverted stacks. Shares progress with Soul Scroll."
+    },
+    "soul_scroll": {
+      "name": "Soul Scroll",
+      "option": "\n<#ff7a3eff>Soul Steal<>: Gain <#e8a800ff>5<> Soul stacks per champion kill and <#e8a800ff>3<> per assist. Convert <#e8a800ff>15<> stacks into <#e8a800ff>6<> <#a974ffff>Magic Power<>, up to <#e8a800ff>18<> bonus <#a974ffff>Magic Power<>. Death clears unconverted stacks. Shares progress with Spirit Wheel."
+    },
+    "mythical_soul_scroll": {
+      "name": "Mythical Soul Scroll",
+      "option": "\n<#ff7a3eff>Soul Steal<>: Gain <#e8a800ff>5<> Soul stacks per champion kill and <#e8a800ff>3<> per assist. Convert <#e8a800ff>15<> stacks into <#e8a800ff>6<> <#a974ffff>Magic Power<>, up to <#e8a800ff>18<> bonus <#a974ffff>Magic Power<>. Death clears unconverted stacks. Shares progress with Spirit Wheel."
+    },
+    "ancient_ghostatue": {
+      "name": "Ancient Ghostatue",
+      "option": "\n<#ff7a3eff>Runner<>: After <#e8a800ff>5s<> without attacking or taking damage, gain <#e8a800ff>12%<> <#92dc7bff>Movement Speed<>. When worn with Rapid Boots, use the stronger out-of-combat bonus."
+    },
+    "mythical_ancient_ghostatue": {
+      "name": "Mythical Ancient Ghostatue",
+      "option": "\n<#ff7a3eff>Runner<>: After <#e8a800ff>5s<> without attacking or taking damage, gain <#e8a800ff>12%<> <#92dc7bff>Movement Speed<>. When worn with Rapid Boots, use the stronger out-of-combat bonus."
+    },
+    "wizard_boots": {
+      "name": "Wizard Boots",
+      "option": "\n<#ff7a3eff>Plunder<>: Gain <#e8a800ff>6<> gold per champion assist. Shares a <#e8a800ff>48<> gold match cap with Iron Mask and Courage Bulwark. Active Roam and jungle item income take priority."
+    },
+    "boots_of_tranquility": {
+      "name": "Boots of Tranquility",
+      "option": "\n<#ff7a3eff>Bless<>: Gain <#e8a800ff>10%<> increased <#92dc7bff>healing<> received. With Oracle, use the stronger <#92dc7bff>healing<> bonus. Oracle still improves <#92dc7bff>shields<>."
+    },
+    "disaster_truncheon": {
+      "name": "Disaster Truncheon",
+      "option": "\n<#ff7a3eff>The Dead<>: Magic skill hits against champions reduce their Magic Resist by <#e8a800ff>8<> for <#e8a800ff>3s<>. With Genius Wand, only the strongest reduction applies."
+    },
+    "mythical_disaster_truncheon": {
+      "name": "Mythical Disaster Truncheon",
+      "option": "\n<#ff7a3eff>The Dead<>: Magic skill hits against champions reduce their Magic Resist by <#e8a800ff>8<> for <#e8a800ff>3s<>. With Genius Wand, only the strongest reduction applies."
+    },
+    "iron_mask": {
+      "name": "Iron Mask",
+      "option": "\n<#ff7a3eff>Devotion<>: In the Support role, gain <#e8a800ff>4<> gold per champion assist. Shares a <#e8a800ff>48<> gold match cap with Wizard Boots and Courage Bulwark. Active Roam and jungle item income take priority."
+    },
+    "courage_bulwark": {
+      "name": "Courage Bulwark",
+      "option": "\n<#ff7a3eff>Devotion<>: In the Support role, gain <#e8a800ff>4<> gold per champion assist. Shares a <#e8a800ff>48<> gold match cap with Wizard Boots and Iron Mask. Active Roam and jungle item income take priority.\n<#ff7a3eff>Bravery<>: Allies within <#e8a800ff>55<> range gain <#e8a800ff>5%<> Attack and <#a974ffff>Magic Power<>. Encourage takes priority. At an enemy tower, nearby ally minions take <#e8a800ff>8%<> less damage."
+    },
+    "evil_hunter": {
+      "name": "Evil Hunter",
+      "option": "\n<#ff7a3eff>Lifebane<>: Basic hits on champions reduce <#92dc7bff>healing<> and new <#92dc7bff>shields<> by <#e8a800ff>40%<> for <#e8a800ff>2s<>. Shares Lifebane with other anti-heal items.\n<#ff7a3eff>Buster<>: Basic attacks deal <#e8a800ff>8%<> more damage to enemy towers.\n<#e8a800ff>+8<> <#d94c49ff>Physical Penetration<>."
+    },
     "ironsword": {
       "name": "[TFM2] Ironsword"
     },
@@ -3203,6 +3371,62 @@
     "mythical_bloodthirsty_king": {
       "name": "Mythical Bloodthirsty King",
       "option": "\n<#ff7a3eff>Bloodlust<>: A hero kill or assist restores <#e8a800ff>15%<> maximum HP over <#e8a800ff>3s<>. Cooldown: <#e8a800ff>10s<>."
+    },
+    "great_sword": {
+      "name": "Great Sword",
+      "option": ""
+    },
+    "wild_sword": {
+      "name": "Wild Sword",
+      "option": ""
+    },
+    "spirit_wheel": {
+      "name": "Spirit Wheel",
+      "option": "\n<#ff7a3eff>Soul Steal<>: Gain <#e8a800ff>5<> Soul stacks per champion kill and <#e8a800ff>3<> per assist. Convert <#e8a800ff>15<> stacks into <#e8a800ff>6<> <#a974ffff>Magic Power<>, up to <#e8a800ff>12<> bonus <#a974ffff>Magic Power<>. Death clears unconverted stacks. Shares progress with Soul Scroll."
+    },
+    "soul_scroll": {
+      "name": "Soul Scroll",
+      "option": "\n<#ff7a3eff>Soul Steal<>: Gain <#e8a800ff>5<> Soul stacks per champion kill and <#e8a800ff>3<> per assist. Convert <#e8a800ff>15<> stacks into <#e8a800ff>6<> <#a974ffff>Magic Power<>, up to <#e8a800ff>18<> bonus <#a974ffff>Magic Power<>. Death clears unconverted stacks. Shares progress with Spirit Wheel."
+    },
+    "mythical_soul_scroll": {
+      "name": "Mythical Soul Scroll",
+      "option": "\n<#ff7a3eff>Soul Steal<>: Gain <#e8a800ff>5<> Soul stacks per champion kill and <#e8a800ff>3<> per assist. Convert <#e8a800ff>15<> stacks into <#e8a800ff>6<> <#a974ffff>Magic Power<>, up to <#e8a800ff>18<> bonus <#a974ffff>Magic Power<>. Death clears unconverted stacks. Shares progress with Spirit Wheel."
+    },
+    "ancient_ghostatue": {
+      "name": "Ancient Ghostatue",
+      "option": "\n<#ff7a3eff>Runner<>: After <#e8a800ff>5s<> without attacking or taking damage, gain <#e8a800ff>12%<> <#92dc7bff>Movement Speed<>. When worn with Rapid Boots, use the stronger out-of-combat bonus."
+    },
+    "mythical_ancient_ghostatue": {
+      "name": "Mythical Ancient Ghostatue",
+      "option": "\n<#ff7a3eff>Runner<>: After <#e8a800ff>5s<> without attacking or taking damage, gain <#e8a800ff>12%<> <#92dc7bff>Movement Speed<>. When worn with Rapid Boots, use the stronger out-of-combat bonus."
+    },
+    "wizard_boots": {
+      "name": "Wizard Boots",
+      "option": "\n<#ff7a3eff>Plunder<>: Gain <#e8a800ff>6<> gold per champion assist. Shares a <#e8a800ff>48<> gold match cap with Iron Mask and Courage Bulwark. Active Roam and jungle item income take priority."
+    },
+    "boots_of_tranquility": {
+      "name": "Boots of Tranquility",
+      "option": "\n<#ff7a3eff>Bless<>: Gain <#e8a800ff>10%<> increased <#92dc7bff>healing<> received. With Oracle, use the stronger <#92dc7bff>healing<> bonus. Oracle still improves <#92dc7bff>shields<>."
+    },
+    "disaster_truncheon": {
+      "name": "Disaster Truncheon",
+      "option": "\n<#ff7a3eff>The Dead<>: Magic skill hits against champions reduce their Magic Resist by <#e8a800ff>8<> for <#e8a800ff>3s<>. With Genius Wand, only the strongest reduction applies."
+    },
+    "mythical_disaster_truncheon": {
+      "name": "Mythical Disaster Truncheon",
+      "option": "\n<#ff7a3eff>The Dead<>: Magic skill hits against champions reduce their Magic Resist by <#e8a800ff>8<> for <#e8a800ff>3s<>. With Genius Wand, only the strongest reduction applies."
+    },
+    "iron_mask": {
+      "name": "Iron Mask",
+      "option": "\n<#ff7a3eff>Devotion<>: In the Support role, gain <#e8a800ff>4<> gold per champion assist. Shares a <#e8a800ff>48<> gold match cap with Wizard Boots and Courage Bulwark. Active Roam and jungle item income take priority."
+    },
+    "courage_bulwark": {
+      "name": "Courage Bulwark",
+      "option": "\n<#ff7a3eff>Devotion<>: In the Support role, gain <#e8a800ff>4<> gold per champion assist. Shares a <#e8a800ff>48<> gold match cap with Wizard Boots and Iron Mask. Active Roam and jungle item income take priority.\n<#ff7a3eff>Bravery<>: Allies within <#e8a800ff>55<> range gain <#e8a800ff>5%<> Attack and <#a974ffff>Magic Power<>. Encourage takes priority. At an enemy tower, nearby ally minions take <#e8a800ff>8%<> less damage."
+    },
+    "evil_hunter": {
+      "name": "Evil Hunter",
+      "option": "\n<#ff7a3eff>Lifebane<>: Basic hits on champions reduce <#92dc7bff>healing<> and new <#92dc7bff>shields<> by <#e8a800ff>40%<> for <#e8a800ff>2s<>. Shares Lifebane with other anti-heal items.\n<#ff7a3eff>Buster<>: Basic attacks deal <#e8a800ff>8%<> more damage to enemy towers.\n<#e8a800ff>+8<> <#d94c49ff>Physical Penetration<>."
     },
     "ironsword": {
       "name": "[TFM2] Ironsword"
@@ -4028,6 +4252,62 @@
       "name": "Mythical Bloodthirsty King",
       "option": "\n<#ff7a3eff>Bloodlust<>: A hero kill or assist restores <#e8a800ff>15%<> maximum HP over <#e8a800ff>3s<>. Cooldown: <#e8a800ff>10s<>."
     },
+    "great_sword": {
+      "name": "Great Sword",
+      "option": ""
+    },
+    "wild_sword": {
+      "name": "Wild Sword",
+      "option": ""
+    },
+    "spirit_wheel": {
+      "name": "Spirit Wheel",
+      "option": "\n<#ff7a3eff>Soul Steal<>: Gain <#e8a800ff>5<> Soul stacks per champion kill and <#e8a800ff>3<> per assist. Convert <#e8a800ff>15<> stacks into <#e8a800ff>6<> <#a974ffff>Magic Power<>, up to <#e8a800ff>12<> bonus <#a974ffff>Magic Power<>. Death clears unconverted stacks. Shares progress with Soul Scroll."
+    },
+    "soul_scroll": {
+      "name": "Soul Scroll",
+      "option": "\n<#ff7a3eff>Soul Steal<>: Gain <#e8a800ff>5<> Soul stacks per champion kill and <#e8a800ff>3<> per assist. Convert <#e8a800ff>15<> stacks into <#e8a800ff>6<> <#a974ffff>Magic Power<>, up to <#e8a800ff>18<> bonus <#a974ffff>Magic Power<>. Death clears unconverted stacks. Shares progress with Spirit Wheel."
+    },
+    "mythical_soul_scroll": {
+      "name": "Mythical Soul Scroll",
+      "option": "\n<#ff7a3eff>Soul Steal<>: Gain <#e8a800ff>5<> Soul stacks per champion kill and <#e8a800ff>3<> per assist. Convert <#e8a800ff>15<> stacks into <#e8a800ff>6<> <#a974ffff>Magic Power<>, up to <#e8a800ff>18<> bonus <#a974ffff>Magic Power<>. Death clears unconverted stacks. Shares progress with Spirit Wheel."
+    },
+    "ancient_ghostatue": {
+      "name": "Ancient Ghostatue",
+      "option": "\n<#ff7a3eff>Runner<>: After <#e8a800ff>5s<> without attacking or taking damage, gain <#e8a800ff>12%<> <#92dc7bff>Movement Speed<>. When worn with Rapid Boots, use the stronger out-of-combat bonus."
+    },
+    "mythical_ancient_ghostatue": {
+      "name": "Mythical Ancient Ghostatue",
+      "option": "\n<#ff7a3eff>Runner<>: After <#e8a800ff>5s<> without attacking or taking damage, gain <#e8a800ff>12%<> <#92dc7bff>Movement Speed<>. When worn with Rapid Boots, use the stronger out-of-combat bonus."
+    },
+    "wizard_boots": {
+      "name": "Wizard Boots",
+      "option": "\n<#ff7a3eff>Plunder<>: Gain <#e8a800ff>6<> gold per champion assist. Shares a <#e8a800ff>48<> gold match cap with Iron Mask and Courage Bulwark. Active Roam and jungle item income take priority."
+    },
+    "boots_of_tranquility": {
+      "name": "Boots of Tranquility",
+      "option": "\n<#ff7a3eff>Bless<>: Gain <#e8a800ff>10%<> increased <#92dc7bff>healing<> received. With Oracle, use the stronger <#92dc7bff>healing<> bonus. Oracle still improves <#92dc7bff>shields<>."
+    },
+    "disaster_truncheon": {
+      "name": "Disaster Truncheon",
+      "option": "\n<#ff7a3eff>The Dead<>: Magic skill hits against champions reduce their Magic Resist by <#e8a800ff>8<> for <#e8a800ff>3s<>. With Genius Wand, only the strongest reduction applies."
+    },
+    "mythical_disaster_truncheon": {
+      "name": "Mythical Disaster Truncheon",
+      "option": "\n<#ff7a3eff>The Dead<>: Magic skill hits against champions reduce their Magic Resist by <#e8a800ff>8<> for <#e8a800ff>3s<>. With Genius Wand, only the strongest reduction applies."
+    },
+    "iron_mask": {
+      "name": "Iron Mask",
+      "option": "\n<#ff7a3eff>Devotion<>: In the Support role, gain <#e8a800ff>4<> gold per champion assist. Shares a <#e8a800ff>48<> gold match cap with Wizard Boots and Courage Bulwark. Active Roam and jungle item income take priority."
+    },
+    "courage_bulwark": {
+      "name": "Courage Bulwark",
+      "option": "\n<#ff7a3eff>Devotion<>: In the Support role, gain <#e8a800ff>4<> gold per champion assist. Shares a <#e8a800ff>48<> gold match cap with Wizard Boots and Iron Mask. Active Roam and jungle item income take priority.\n<#ff7a3eff>Bravery<>: Allies within <#e8a800ff>55<> range gain <#e8a800ff>5%<> Attack and <#a974ffff>Magic Power<>. Encourage takes priority. At an enemy tower, nearby ally minions take <#e8a800ff>8%<> less damage."
+    },
+    "evil_hunter": {
+      "name": "Evil Hunter",
+      "option": "\n<#ff7a3eff>Lifebane<>: Basic hits on champions reduce <#92dc7bff>healing<> and new <#92dc7bff>shields<> by <#e8a800ff>40%<> for <#e8a800ff>2s<>. Shares Lifebane with other anti-heal items.\n<#ff7a3eff>Buster<>: Basic attacks deal <#e8a800ff>8%<> more damage to enemy towers.\n<#e8a800ff>+8<> <#d94c49ff>Physical Penetration<>."
+    },
     "ironsword": {
       "name": "[TFM2] Ironsword"
     },
@@ -4851,6 +5131,62 @@
     "mythical_bloodthirsty_king": {
       "name": "Mythical Bloodthirsty King",
       "option": "\n<#ff7a3eff>Bloodlust<>: A hero kill or assist restores <#e8a800ff>15%<> maximum HP over <#e8a800ff>3s<>. Cooldown: <#e8a800ff>10s<>."
+    },
+    "great_sword": {
+      "name": "Great Sword",
+      "option": ""
+    },
+    "wild_sword": {
+      "name": "Wild Sword",
+      "option": ""
+    },
+    "spirit_wheel": {
+      "name": "Spirit Wheel",
+      "option": "\n<#ff7a3eff>Soul Steal<>: Gain <#e8a800ff>5<> Soul stacks per champion kill and <#e8a800ff>3<> per assist. Convert <#e8a800ff>15<> stacks into <#e8a800ff>6<> <#a974ffff>Magic Power<>, up to <#e8a800ff>12<> bonus <#a974ffff>Magic Power<>. Death clears unconverted stacks. Shares progress with Soul Scroll."
+    },
+    "soul_scroll": {
+      "name": "Soul Scroll",
+      "option": "\n<#ff7a3eff>Soul Steal<>: Gain <#e8a800ff>5<> Soul stacks per champion kill and <#e8a800ff>3<> per assist. Convert <#e8a800ff>15<> stacks into <#e8a800ff>6<> <#a974ffff>Magic Power<>, up to <#e8a800ff>18<> bonus <#a974ffff>Magic Power<>. Death clears unconverted stacks. Shares progress with Spirit Wheel."
+    },
+    "mythical_soul_scroll": {
+      "name": "Mythical Soul Scroll",
+      "option": "\n<#ff7a3eff>Soul Steal<>: Gain <#e8a800ff>5<> Soul stacks per champion kill and <#e8a800ff>3<> per assist. Convert <#e8a800ff>15<> stacks into <#e8a800ff>6<> <#a974ffff>Magic Power<>, up to <#e8a800ff>18<> bonus <#a974ffff>Magic Power<>. Death clears unconverted stacks. Shares progress with Spirit Wheel."
+    },
+    "ancient_ghostatue": {
+      "name": "Ancient Ghostatue",
+      "option": "\n<#ff7a3eff>Runner<>: After <#e8a800ff>5s<> without attacking or taking damage, gain <#e8a800ff>12%<> <#92dc7bff>Movement Speed<>. When worn with Rapid Boots, use the stronger out-of-combat bonus."
+    },
+    "mythical_ancient_ghostatue": {
+      "name": "Mythical Ancient Ghostatue",
+      "option": "\n<#ff7a3eff>Runner<>: After <#e8a800ff>5s<> without attacking or taking damage, gain <#e8a800ff>12%<> <#92dc7bff>Movement Speed<>. When worn with Rapid Boots, use the stronger out-of-combat bonus."
+    },
+    "wizard_boots": {
+      "name": "Wizard Boots",
+      "option": "\n<#ff7a3eff>Plunder<>: Gain <#e8a800ff>6<> gold per champion assist. Shares a <#e8a800ff>48<> gold match cap with Iron Mask and Courage Bulwark. Active Roam and jungle item income take priority."
+    },
+    "boots_of_tranquility": {
+      "name": "Boots of Tranquility",
+      "option": "\n<#ff7a3eff>Bless<>: Gain <#e8a800ff>10%<> increased <#92dc7bff>healing<> received. With Oracle, use the stronger <#92dc7bff>healing<> bonus. Oracle still improves <#92dc7bff>shields<>."
+    },
+    "disaster_truncheon": {
+      "name": "Disaster Truncheon",
+      "option": "\n<#ff7a3eff>The Dead<>: Magic skill hits against champions reduce their Magic Resist by <#e8a800ff>8<> for <#e8a800ff>3s<>. With Genius Wand, only the strongest reduction applies."
+    },
+    "mythical_disaster_truncheon": {
+      "name": "Mythical Disaster Truncheon",
+      "option": "\n<#ff7a3eff>The Dead<>: Magic skill hits against champions reduce their Magic Resist by <#e8a800ff>8<> for <#e8a800ff>3s<>. With Genius Wand, only the strongest reduction applies."
+    },
+    "iron_mask": {
+      "name": "Iron Mask",
+      "option": "\n<#ff7a3eff>Devotion<>: In the Support role, gain <#e8a800ff>4<> gold per champion assist. Shares a <#e8a800ff>48<> gold match cap with Wizard Boots and Courage Bulwark. Active Roam and jungle item income take priority."
+    },
+    "courage_bulwark": {
+      "name": "Courage Bulwark",
+      "option": "\n<#ff7a3eff>Devotion<>: In the Support role, gain <#e8a800ff>4<> gold per champion assist. Shares a <#e8a800ff>48<> gold match cap with Wizard Boots and Iron Mask. Active Roam and jungle item income take priority.\n<#ff7a3eff>Bravery<>: Allies within <#e8a800ff>55<> range gain <#e8a800ff>5%<> Attack and <#a974ffff>Magic Power<>. Encourage takes priority. At an enemy tower, nearby ally minions take <#e8a800ff>8%<> less damage."
+    },
+    "evil_hunter": {
+      "name": "Evil Hunter",
+      "option": "\n<#ff7a3eff>Lifebane<>: Basic hits on champions reduce <#92dc7bff>healing<> and new <#92dc7bff>shields<> by <#e8a800ff>40%<> for <#e8a800ff>2s<>. Shares Lifebane with other anti-heal items.\n<#ff7a3eff>Buster<>: Basic attacks deal <#e8a800ff>8%<> more damage to enemy towers.\n<#e8a800ff>+8<> <#d94c49ff>Physical Penetration<>."
     },
     "ironsword": {
       "name": "[TFM2] Ironsword"
@@ -5676,6 +6012,62 @@
       "name": "Mythical Bloodthirsty King",
       "option": "\n<#ff7a3eff>Bloodlust<>: A hero kill or assist restores <#e8a800ff>15%<> maximum HP over <#e8a800ff>3s<>. Cooldown: <#e8a800ff>10s<>."
     },
+    "great_sword": {
+      "name": "Great Sword",
+      "option": ""
+    },
+    "wild_sword": {
+      "name": "Wild Sword",
+      "option": ""
+    },
+    "spirit_wheel": {
+      "name": "Spirit Wheel",
+      "option": "\n<#ff7a3eff>Soul Steal<>: Gain <#e8a800ff>5<> Soul stacks per champion kill and <#e8a800ff>3<> per assist. Convert <#e8a800ff>15<> stacks into <#e8a800ff>6<> <#a974ffff>Magic Power<>, up to <#e8a800ff>12<> bonus <#a974ffff>Magic Power<>. Death clears unconverted stacks. Shares progress with Soul Scroll."
+    },
+    "soul_scroll": {
+      "name": "Soul Scroll",
+      "option": "\n<#ff7a3eff>Soul Steal<>: Gain <#e8a800ff>5<> Soul stacks per champion kill and <#e8a800ff>3<> per assist. Convert <#e8a800ff>15<> stacks into <#e8a800ff>6<> <#a974ffff>Magic Power<>, up to <#e8a800ff>18<> bonus <#a974ffff>Magic Power<>. Death clears unconverted stacks. Shares progress with Spirit Wheel."
+    },
+    "mythical_soul_scroll": {
+      "name": "Mythical Soul Scroll",
+      "option": "\n<#ff7a3eff>Soul Steal<>: Gain <#e8a800ff>5<> Soul stacks per champion kill and <#e8a800ff>3<> per assist. Convert <#e8a800ff>15<> stacks into <#e8a800ff>6<> <#a974ffff>Magic Power<>, up to <#e8a800ff>18<> bonus <#a974ffff>Magic Power<>. Death clears unconverted stacks. Shares progress with Spirit Wheel."
+    },
+    "ancient_ghostatue": {
+      "name": "Ancient Ghostatue",
+      "option": "\n<#ff7a3eff>Runner<>: After <#e8a800ff>5s<> without attacking or taking damage, gain <#e8a800ff>12%<> <#92dc7bff>Movement Speed<>. When worn with Rapid Boots, use the stronger out-of-combat bonus."
+    },
+    "mythical_ancient_ghostatue": {
+      "name": "Mythical Ancient Ghostatue",
+      "option": "\n<#ff7a3eff>Runner<>: After <#e8a800ff>5s<> without attacking or taking damage, gain <#e8a800ff>12%<> <#92dc7bff>Movement Speed<>. When worn with Rapid Boots, use the stronger out-of-combat bonus."
+    },
+    "wizard_boots": {
+      "name": "Wizard Boots",
+      "option": "\n<#ff7a3eff>Plunder<>: Gain <#e8a800ff>6<> gold per champion assist. Shares a <#e8a800ff>48<> gold match cap with Iron Mask and Courage Bulwark. Active Roam and jungle item income take priority."
+    },
+    "boots_of_tranquility": {
+      "name": "Boots of Tranquility",
+      "option": "\n<#ff7a3eff>Bless<>: Gain <#e8a800ff>10%<> increased <#92dc7bff>healing<> received. With Oracle, use the stronger <#92dc7bff>healing<> bonus. Oracle still improves <#92dc7bff>shields<>."
+    },
+    "disaster_truncheon": {
+      "name": "Disaster Truncheon",
+      "option": "\n<#ff7a3eff>The Dead<>: Magic skill hits against champions reduce their Magic Resist by <#e8a800ff>8<> for <#e8a800ff>3s<>. With Genius Wand, only the strongest reduction applies."
+    },
+    "mythical_disaster_truncheon": {
+      "name": "Mythical Disaster Truncheon",
+      "option": "\n<#ff7a3eff>The Dead<>: Magic skill hits against champions reduce their Magic Resist by <#e8a800ff>8<> for <#e8a800ff>3s<>. With Genius Wand, only the strongest reduction applies."
+    },
+    "iron_mask": {
+      "name": "Iron Mask",
+      "option": "\n<#ff7a3eff>Devotion<>: In the Support role, gain <#e8a800ff>4<> gold per champion assist. Shares a <#e8a800ff>48<> gold match cap with Wizard Boots and Courage Bulwark. Active Roam and jungle item income take priority."
+    },
+    "courage_bulwark": {
+      "name": "Courage Bulwark",
+      "option": "\n<#ff7a3eff>Devotion<>: In the Support role, gain <#e8a800ff>4<> gold per champion assist. Shares a <#e8a800ff>48<> gold match cap with Wizard Boots and Iron Mask. Active Roam and jungle item income take priority.\n<#ff7a3eff>Bravery<>: Allies within <#e8a800ff>55<> range gain <#e8a800ff>5%<> Attack and <#a974ffff>Magic Power<>. Encourage takes priority. At an enemy tower, nearby ally minions take <#e8a800ff>8%<> less damage."
+    },
+    "evil_hunter": {
+      "name": "Evil Hunter",
+      "option": "\n<#ff7a3eff>Lifebane<>: Basic hits on champions reduce <#92dc7bff>healing<> and new <#92dc7bff>shields<> by <#e8a800ff>40%<> for <#e8a800ff>2s<>. Shares Lifebane with other anti-heal items.\n<#ff7a3eff>Buster<>: Basic attacks deal <#e8a800ff>8%<> more damage to enemy towers.\n<#e8a800ff>+8<> <#d94c49ff>Physical Penetration<>."
+    },
     "ironsword": {
       "name": "[TFM2] Ironsword"
     },
@@ -6499,6 +6891,62 @@
     "mythical_bloodthirsty_king": {
       "name": "Mythical Bloodthirsty King",
       "option": "\n<#ff7a3eff>Bloodlust<>: A hero kill or assist restores <#e8a800ff>15%<> maximum HP over <#e8a800ff>3s<>. Cooldown: <#e8a800ff>10s<>."
+    },
+    "great_sword": {
+      "name": "Great Sword",
+      "option": ""
+    },
+    "wild_sword": {
+      "name": "Wild Sword",
+      "option": ""
+    },
+    "spirit_wheel": {
+      "name": "Spirit Wheel",
+      "option": "\n<#ff7a3eff>Soul Steal<>: Gain <#e8a800ff>5<> Soul stacks per champion kill and <#e8a800ff>3<> per assist. Convert <#e8a800ff>15<> stacks into <#e8a800ff>6<> <#a974ffff>Magic Power<>, up to <#e8a800ff>12<> bonus <#a974ffff>Magic Power<>. Death clears unconverted stacks. Shares progress with Soul Scroll."
+    },
+    "soul_scroll": {
+      "name": "Soul Scroll",
+      "option": "\n<#ff7a3eff>Soul Steal<>: Gain <#e8a800ff>5<> Soul stacks per champion kill and <#e8a800ff>3<> per assist. Convert <#e8a800ff>15<> stacks into <#e8a800ff>6<> <#a974ffff>Magic Power<>, up to <#e8a800ff>18<> bonus <#a974ffff>Magic Power<>. Death clears unconverted stacks. Shares progress with Spirit Wheel."
+    },
+    "mythical_soul_scroll": {
+      "name": "Mythical Soul Scroll",
+      "option": "\n<#ff7a3eff>Soul Steal<>: Gain <#e8a800ff>5<> Soul stacks per champion kill and <#e8a800ff>3<> per assist. Convert <#e8a800ff>15<> stacks into <#e8a800ff>6<> <#a974ffff>Magic Power<>, up to <#e8a800ff>18<> bonus <#a974ffff>Magic Power<>. Death clears unconverted stacks. Shares progress with Spirit Wheel."
+    },
+    "ancient_ghostatue": {
+      "name": "Ancient Ghostatue",
+      "option": "\n<#ff7a3eff>Runner<>: After <#e8a800ff>5s<> without attacking or taking damage, gain <#e8a800ff>12%<> <#92dc7bff>Movement Speed<>. When worn with Rapid Boots, use the stronger out-of-combat bonus."
+    },
+    "mythical_ancient_ghostatue": {
+      "name": "Mythical Ancient Ghostatue",
+      "option": "\n<#ff7a3eff>Runner<>: After <#e8a800ff>5s<> without attacking or taking damage, gain <#e8a800ff>12%<> <#92dc7bff>Movement Speed<>. When worn with Rapid Boots, use the stronger out-of-combat bonus."
+    },
+    "wizard_boots": {
+      "name": "Wizard Boots",
+      "option": "\n<#ff7a3eff>Plunder<>: Gain <#e8a800ff>6<> gold per champion assist. Shares a <#e8a800ff>48<> gold match cap with Iron Mask and Courage Bulwark. Active Roam and jungle item income take priority."
+    },
+    "boots_of_tranquility": {
+      "name": "Boots of Tranquility",
+      "option": "\n<#ff7a3eff>Bless<>: Gain <#e8a800ff>10%<> increased <#92dc7bff>healing<> received. With Oracle, use the stronger <#92dc7bff>healing<> bonus. Oracle still improves <#92dc7bff>shields<>."
+    },
+    "disaster_truncheon": {
+      "name": "Disaster Truncheon",
+      "option": "\n<#ff7a3eff>The Dead<>: Magic skill hits against champions reduce their Magic Resist by <#e8a800ff>8<> for <#e8a800ff>3s<>. With Genius Wand, only the strongest reduction applies."
+    },
+    "mythical_disaster_truncheon": {
+      "name": "Mythical Disaster Truncheon",
+      "option": "\n<#ff7a3eff>The Dead<>: Magic skill hits against champions reduce their Magic Resist by <#e8a800ff>8<> for <#e8a800ff>3s<>. With Genius Wand, only the strongest reduction applies."
+    },
+    "iron_mask": {
+      "name": "Iron Mask",
+      "option": "\n<#ff7a3eff>Devotion<>: In the Support role, gain <#e8a800ff>4<> gold per champion assist. Shares a <#e8a800ff>48<> gold match cap with Wizard Boots and Courage Bulwark. Active Roam and jungle item income take priority."
+    },
+    "courage_bulwark": {
+      "name": "Courage Bulwark",
+      "option": "\n<#ff7a3eff>Devotion<>: In the Support role, gain <#e8a800ff>4<> gold per champion assist. Shares a <#e8a800ff>48<> gold match cap with Wizard Boots and Iron Mask. Active Roam and jungle item income take priority.\n<#ff7a3eff>Bravery<>: Allies within <#e8a800ff>55<> range gain <#e8a800ff>5%<> Attack and <#a974ffff>Magic Power<>. Encourage takes priority. At an enemy tower, nearby ally minions take <#e8a800ff>8%<> less damage."
+    },
+    "evil_hunter": {
+      "name": "Evil Hunter",
+      "option": "\n<#ff7a3eff>Lifebane<>: Basic hits on champions reduce <#92dc7bff>healing<> and new <#92dc7bff>shields<> by <#e8a800ff>40%<> for <#e8a800ff>2s<>. Shares Lifebane with other anti-heal items.\n<#ff7a3eff>Buster<>: Basic attacks deal <#e8a800ff>8%<> more damage to enemy towers.\n<#e8a800ff>+8<> <#d94c49ff>Physical Penetration<>."
     },
     "ironsword": {
       "name": "[TFM2] Ironsword"
@@ -7324,6 +7772,62 @@
       "name": "Mythical Bloodthirsty King",
       "option": "\n<#ff7a3eff>Bloodlust<>: A hero kill or assist restores <#e8a800ff>15%<> maximum HP over <#e8a800ff>3s<>. Cooldown: <#e8a800ff>10s<>."
     },
+    "great_sword": {
+      "name": "Great Sword",
+      "option": ""
+    },
+    "wild_sword": {
+      "name": "Wild Sword",
+      "option": ""
+    },
+    "spirit_wheel": {
+      "name": "Spirit Wheel",
+      "option": "\n<#ff7a3eff>Soul Steal<>: Gain <#e8a800ff>5<> Soul stacks per champion kill and <#e8a800ff>3<> per assist. Convert <#e8a800ff>15<> stacks into <#e8a800ff>6<> <#a974ffff>Magic Power<>, up to <#e8a800ff>12<> bonus <#a974ffff>Magic Power<>. Death clears unconverted stacks. Shares progress with Soul Scroll."
+    },
+    "soul_scroll": {
+      "name": "Soul Scroll",
+      "option": "\n<#ff7a3eff>Soul Steal<>: Gain <#e8a800ff>5<> Soul stacks per champion kill and <#e8a800ff>3<> per assist. Convert <#e8a800ff>15<> stacks into <#e8a800ff>6<> <#a974ffff>Magic Power<>, up to <#e8a800ff>18<> bonus <#a974ffff>Magic Power<>. Death clears unconverted stacks. Shares progress with Spirit Wheel."
+    },
+    "mythical_soul_scroll": {
+      "name": "Mythical Soul Scroll",
+      "option": "\n<#ff7a3eff>Soul Steal<>: Gain <#e8a800ff>5<> Soul stacks per champion kill and <#e8a800ff>3<> per assist. Convert <#e8a800ff>15<> stacks into <#e8a800ff>6<> <#a974ffff>Magic Power<>, up to <#e8a800ff>18<> bonus <#a974ffff>Magic Power<>. Death clears unconverted stacks. Shares progress with Spirit Wheel."
+    },
+    "ancient_ghostatue": {
+      "name": "Ancient Ghostatue",
+      "option": "\n<#ff7a3eff>Runner<>: After <#e8a800ff>5s<> without attacking or taking damage, gain <#e8a800ff>12%<> <#92dc7bff>Movement Speed<>. When worn with Rapid Boots, use the stronger out-of-combat bonus."
+    },
+    "mythical_ancient_ghostatue": {
+      "name": "Mythical Ancient Ghostatue",
+      "option": "\n<#ff7a3eff>Runner<>: After <#e8a800ff>5s<> without attacking or taking damage, gain <#e8a800ff>12%<> <#92dc7bff>Movement Speed<>. When worn with Rapid Boots, use the stronger out-of-combat bonus."
+    },
+    "wizard_boots": {
+      "name": "Wizard Boots",
+      "option": "\n<#ff7a3eff>Plunder<>: Gain <#e8a800ff>6<> gold per champion assist. Shares a <#e8a800ff>48<> gold match cap with Iron Mask and Courage Bulwark. Active Roam and jungle item income take priority."
+    },
+    "boots_of_tranquility": {
+      "name": "Boots of Tranquility",
+      "option": "\n<#ff7a3eff>Bless<>: Gain <#e8a800ff>10%<> increased <#92dc7bff>healing<> received. With Oracle, use the stronger <#92dc7bff>healing<> bonus. Oracle still improves <#92dc7bff>shields<>."
+    },
+    "disaster_truncheon": {
+      "name": "Disaster Truncheon",
+      "option": "\n<#ff7a3eff>The Dead<>: Magic skill hits against champions reduce their Magic Resist by <#e8a800ff>8<> for <#e8a800ff>3s<>. With Genius Wand, only the strongest reduction applies."
+    },
+    "mythical_disaster_truncheon": {
+      "name": "Mythical Disaster Truncheon",
+      "option": "\n<#ff7a3eff>The Dead<>: Magic skill hits against champions reduce their Magic Resist by <#e8a800ff>8<> for <#e8a800ff>3s<>. With Genius Wand, only the strongest reduction applies."
+    },
+    "iron_mask": {
+      "name": "Iron Mask",
+      "option": "\n<#ff7a3eff>Devotion<>: In the Support role, gain <#e8a800ff>4<> gold per champion assist. Shares a <#e8a800ff>48<> gold match cap with Wizard Boots and Courage Bulwark. Active Roam and jungle item income take priority."
+    },
+    "courage_bulwark": {
+      "name": "Courage Bulwark",
+      "option": "\n<#ff7a3eff>Devotion<>: In the Support role, gain <#e8a800ff>4<> gold per champion assist. Shares a <#e8a800ff>48<> gold match cap with Wizard Boots and Iron Mask. Active Roam and jungle item income take priority.\n<#ff7a3eff>Bravery<>: Allies within <#e8a800ff>55<> range gain <#e8a800ff>5%<> Attack and <#a974ffff>Magic Power<>. Encourage takes priority. At an enemy tower, nearby ally minions take <#e8a800ff>8%<> less damage."
+    },
+    "evil_hunter": {
+      "name": "Evil Hunter",
+      "option": "\n<#ff7a3eff>Lifebane<>: Basic hits on champions reduce <#92dc7bff>healing<> and new <#92dc7bff>shields<> by <#e8a800ff>40%<> for <#e8a800ff>2s<>. Shares Lifebane with other anti-heal items.\n<#ff7a3eff>Buster<>: Basic attacks deal <#e8a800ff>8%<> more damage to enemy towers.\n<#e8a800ff>+8<> <#d94c49ff>Physical Penetration<>."
+    },
     "ironsword": {
       "name": "[TFM2] Ironsword"
     },
@@ -8147,6 +8651,62 @@
     "mythical_bloodthirsty_king": {
       "name": "Mythical Bloodthirsty King",
       "option": "\n<#ff7a3eff>Bloodlust<>: A hero kill or assist restores <#e8a800ff>15%<> maximum HP over <#e8a800ff>3s<>. Cooldown: <#e8a800ff>10s<>."
+    },
+    "great_sword": {
+      "name": "Great Sword",
+      "option": ""
+    },
+    "wild_sword": {
+      "name": "Wild Sword",
+      "option": ""
+    },
+    "spirit_wheel": {
+      "name": "Spirit Wheel",
+      "option": "\n<#ff7a3eff>Soul Steal<>: Gain <#e8a800ff>5<> Soul stacks per champion kill and <#e8a800ff>3<> per assist. Convert <#e8a800ff>15<> stacks into <#e8a800ff>6<> <#a974ffff>Magic Power<>, up to <#e8a800ff>12<> bonus <#a974ffff>Magic Power<>. Death clears unconverted stacks. Shares progress with Soul Scroll."
+    },
+    "soul_scroll": {
+      "name": "Soul Scroll",
+      "option": "\n<#ff7a3eff>Soul Steal<>: Gain <#e8a800ff>5<> Soul stacks per champion kill and <#e8a800ff>3<> per assist. Convert <#e8a800ff>15<> stacks into <#e8a800ff>6<> <#a974ffff>Magic Power<>, up to <#e8a800ff>18<> bonus <#a974ffff>Magic Power<>. Death clears unconverted stacks. Shares progress with Spirit Wheel."
+    },
+    "mythical_soul_scroll": {
+      "name": "Mythical Soul Scroll",
+      "option": "\n<#ff7a3eff>Soul Steal<>: Gain <#e8a800ff>5<> Soul stacks per champion kill and <#e8a800ff>3<> per assist. Convert <#e8a800ff>15<> stacks into <#e8a800ff>6<> <#a974ffff>Magic Power<>, up to <#e8a800ff>18<> bonus <#a974ffff>Magic Power<>. Death clears unconverted stacks. Shares progress with Spirit Wheel."
+    },
+    "ancient_ghostatue": {
+      "name": "Ancient Ghostatue",
+      "option": "\n<#ff7a3eff>Runner<>: After <#e8a800ff>5s<> without attacking or taking damage, gain <#e8a800ff>12%<> <#92dc7bff>Movement Speed<>. When worn with Rapid Boots, use the stronger out-of-combat bonus."
+    },
+    "mythical_ancient_ghostatue": {
+      "name": "Mythical Ancient Ghostatue",
+      "option": "\n<#ff7a3eff>Runner<>: After <#e8a800ff>5s<> without attacking or taking damage, gain <#e8a800ff>12%<> <#92dc7bff>Movement Speed<>. When worn with Rapid Boots, use the stronger out-of-combat bonus."
+    },
+    "wizard_boots": {
+      "name": "Wizard Boots",
+      "option": "\n<#ff7a3eff>Plunder<>: Gain <#e8a800ff>6<> gold per champion assist. Shares a <#e8a800ff>48<> gold match cap with Iron Mask and Courage Bulwark. Active Roam and jungle item income take priority."
+    },
+    "boots_of_tranquility": {
+      "name": "Boots of Tranquility",
+      "option": "\n<#ff7a3eff>Bless<>: Gain <#e8a800ff>10%<> increased <#92dc7bff>healing<> received. With Oracle, use the stronger <#92dc7bff>healing<> bonus. Oracle still improves <#92dc7bff>shields<>."
+    },
+    "disaster_truncheon": {
+      "name": "Disaster Truncheon",
+      "option": "\n<#ff7a3eff>The Dead<>: Magic skill hits against champions reduce their Magic Resist by <#e8a800ff>8<> for <#e8a800ff>3s<>. With Genius Wand, only the strongest reduction applies."
+    },
+    "mythical_disaster_truncheon": {
+      "name": "Mythical Disaster Truncheon",
+      "option": "\n<#ff7a3eff>The Dead<>: Magic skill hits against champions reduce their Magic Resist by <#e8a800ff>8<> for <#e8a800ff>3s<>. With Genius Wand, only the strongest reduction applies."
+    },
+    "iron_mask": {
+      "name": "Iron Mask",
+      "option": "\n<#ff7a3eff>Devotion<>: In the Support role, gain <#e8a800ff>4<> gold per champion assist. Shares a <#e8a800ff>48<> gold match cap with Wizard Boots and Courage Bulwark. Active Roam and jungle item income take priority."
+    },
+    "courage_bulwark": {
+      "name": "Courage Bulwark",
+      "option": "\n<#ff7a3eff>Devotion<>: In the Support role, gain <#e8a800ff>4<> gold per champion assist. Shares a <#e8a800ff>48<> gold match cap with Wizard Boots and Iron Mask. Active Roam and jungle item income take priority.\n<#ff7a3eff>Bravery<>: Allies within <#e8a800ff>55<> range gain <#e8a800ff>5%<> Attack and <#a974ffff>Magic Power<>. Encourage takes priority. At an enemy tower, nearby ally minions take <#e8a800ff>8%<> less damage."
+    },
+    "evil_hunter": {
+      "name": "Evil Hunter",
+      "option": "\n<#ff7a3eff>Lifebane<>: Basic hits on champions reduce <#92dc7bff>healing<> and new <#92dc7bff>shields<> by <#e8a800ff>40%<> for <#e8a800ff>2s<>. Shares Lifebane with other anti-heal items.\n<#ff7a3eff>Buster<>: Basic attacks deal <#e8a800ff>8%<> more damage to enemy towers.\n<#e8a800ff>+8<> <#d94c49ff>Physical Penetration<>."
     },
     "ironsword": {
       "name": "[TFM2] Ironsword"
@@ -8972,6 +9532,62 @@
       "name": "Mythical Bloodthirsty King",
       "option": "\n<#ff7a3eff>Bloodlust<>: A hero kill or assist restores <#e8a800ff>15%<> maximum HP over <#e8a800ff>3s<>. Cooldown: <#e8a800ff>10s<>."
     },
+    "great_sword": {
+      "name": "Great Sword",
+      "option": ""
+    },
+    "wild_sword": {
+      "name": "Wild Sword",
+      "option": ""
+    },
+    "spirit_wheel": {
+      "name": "Spirit Wheel",
+      "option": "\n<#ff7a3eff>Soul Steal<>: Gain <#e8a800ff>5<> Soul stacks per champion kill and <#e8a800ff>3<> per assist. Convert <#e8a800ff>15<> stacks into <#e8a800ff>6<> <#a974ffff>Magic Power<>, up to <#e8a800ff>12<> bonus <#a974ffff>Magic Power<>. Death clears unconverted stacks. Shares progress with Soul Scroll."
+    },
+    "soul_scroll": {
+      "name": "Soul Scroll",
+      "option": "\n<#ff7a3eff>Soul Steal<>: Gain <#e8a800ff>5<> Soul stacks per champion kill and <#e8a800ff>3<> per assist. Convert <#e8a800ff>15<> stacks into <#e8a800ff>6<> <#a974ffff>Magic Power<>, up to <#e8a800ff>18<> bonus <#a974ffff>Magic Power<>. Death clears unconverted stacks. Shares progress with Spirit Wheel."
+    },
+    "mythical_soul_scroll": {
+      "name": "Mythical Soul Scroll",
+      "option": "\n<#ff7a3eff>Soul Steal<>: Gain <#e8a800ff>5<> Soul stacks per champion kill and <#e8a800ff>3<> per assist. Convert <#e8a800ff>15<> stacks into <#e8a800ff>6<> <#a974ffff>Magic Power<>, up to <#e8a800ff>18<> bonus <#a974ffff>Magic Power<>. Death clears unconverted stacks. Shares progress with Spirit Wheel."
+    },
+    "ancient_ghostatue": {
+      "name": "Ancient Ghostatue",
+      "option": "\n<#ff7a3eff>Runner<>: After <#e8a800ff>5s<> without attacking or taking damage, gain <#e8a800ff>12%<> <#92dc7bff>Movement Speed<>. When worn with Rapid Boots, use the stronger out-of-combat bonus."
+    },
+    "mythical_ancient_ghostatue": {
+      "name": "Mythical Ancient Ghostatue",
+      "option": "\n<#ff7a3eff>Runner<>: After <#e8a800ff>5s<> without attacking or taking damage, gain <#e8a800ff>12%<> <#92dc7bff>Movement Speed<>. When worn with Rapid Boots, use the stronger out-of-combat bonus."
+    },
+    "wizard_boots": {
+      "name": "Wizard Boots",
+      "option": "\n<#ff7a3eff>Plunder<>: Gain <#e8a800ff>6<> gold per champion assist. Shares a <#e8a800ff>48<> gold match cap with Iron Mask and Courage Bulwark. Active Roam and jungle item income take priority."
+    },
+    "boots_of_tranquility": {
+      "name": "Boots of Tranquility",
+      "option": "\n<#ff7a3eff>Bless<>: Gain <#e8a800ff>10%<> increased <#92dc7bff>healing<> received. With Oracle, use the stronger <#92dc7bff>healing<> bonus. Oracle still improves <#92dc7bff>shields<>."
+    },
+    "disaster_truncheon": {
+      "name": "Disaster Truncheon",
+      "option": "\n<#ff7a3eff>The Dead<>: Magic skill hits against champions reduce their Magic Resist by <#e8a800ff>8<> for <#e8a800ff>3s<>. With Genius Wand, only the strongest reduction applies."
+    },
+    "mythical_disaster_truncheon": {
+      "name": "Mythical Disaster Truncheon",
+      "option": "\n<#ff7a3eff>The Dead<>: Magic skill hits against champions reduce their Magic Resist by <#e8a800ff>8<> for <#e8a800ff>3s<>. With Genius Wand, only the strongest reduction applies."
+    },
+    "iron_mask": {
+      "name": "Iron Mask",
+      "option": "\n<#ff7a3eff>Devotion<>: In the Support role, gain <#e8a800ff>4<> gold per champion assist. Shares a <#e8a800ff>48<> gold match cap with Wizard Boots and Courage Bulwark. Active Roam and jungle item income take priority."
+    },
+    "courage_bulwark": {
+      "name": "Courage Bulwark",
+      "option": "\n<#ff7a3eff>Devotion<>: In the Support role, gain <#e8a800ff>4<> gold per champion assist. Shares a <#e8a800ff>48<> gold match cap with Wizard Boots and Iron Mask. Active Roam and jungle item income take priority.\n<#ff7a3eff>Bravery<>: Allies within <#e8a800ff>55<> range gain <#e8a800ff>5%<> Attack and <#a974ffff>Magic Power<>. Encourage takes priority. At an enemy tower, nearby ally minions take <#e8a800ff>8%<> less damage."
+    },
+    "evil_hunter": {
+      "name": "Evil Hunter",
+      "option": "\n<#ff7a3eff>Lifebane<>: Basic hits on champions reduce <#92dc7bff>healing<> and new <#92dc7bff>shields<> by <#e8a800ff>40%<> for <#e8a800ff>2s<>. Shares Lifebane with other anti-heal items.\n<#ff7a3eff>Buster<>: Basic attacks deal <#e8a800ff>8%<> more damage to enemy towers.\n<#e8a800ff>+8<> <#d94c49ff>Physical Penetration<>."
+    },
     "ironsword": {
       "name": "[TFM2] Ironsword"
     },
@@ -9795,6 +10411,62 @@
     "mythical_bloodthirsty_king": {
       "name": "Mythical Bloodthirsty King",
       "option": "\n<#ff7a3eff>Bloodlust<>: A hero kill or assist restores <#e8a800ff>15%<> maximum HP over <#e8a800ff>3s<>. Cooldown: <#e8a800ff>10s<>."
+    },
+    "great_sword": {
+      "name": "Great Sword",
+      "option": ""
+    },
+    "wild_sword": {
+      "name": "Wild Sword",
+      "option": ""
+    },
+    "spirit_wheel": {
+      "name": "Spirit Wheel",
+      "option": "\n<#ff7a3eff>Soul Steal<>: Gain <#e8a800ff>5<> Soul stacks per champion kill and <#e8a800ff>3<> per assist. Convert <#e8a800ff>15<> stacks into <#e8a800ff>6<> <#a974ffff>Magic Power<>, up to <#e8a800ff>12<> bonus <#a974ffff>Magic Power<>. Death clears unconverted stacks. Shares progress with Soul Scroll."
+    },
+    "soul_scroll": {
+      "name": "Soul Scroll",
+      "option": "\n<#ff7a3eff>Soul Steal<>: Gain <#e8a800ff>5<> Soul stacks per champion kill and <#e8a800ff>3<> per assist. Convert <#e8a800ff>15<> stacks into <#e8a800ff>6<> <#a974ffff>Magic Power<>, up to <#e8a800ff>18<> bonus <#a974ffff>Magic Power<>. Death clears unconverted stacks. Shares progress with Spirit Wheel."
+    },
+    "mythical_soul_scroll": {
+      "name": "Mythical Soul Scroll",
+      "option": "\n<#ff7a3eff>Soul Steal<>: Gain <#e8a800ff>5<> Soul stacks per champion kill and <#e8a800ff>3<> per assist. Convert <#e8a800ff>15<> stacks into <#e8a800ff>6<> <#a974ffff>Magic Power<>, up to <#e8a800ff>18<> bonus <#a974ffff>Magic Power<>. Death clears unconverted stacks. Shares progress with Spirit Wheel."
+    },
+    "ancient_ghostatue": {
+      "name": "Ancient Ghostatue",
+      "option": "\n<#ff7a3eff>Runner<>: After <#e8a800ff>5s<> without attacking or taking damage, gain <#e8a800ff>12%<> <#92dc7bff>Movement Speed<>. When worn with Rapid Boots, use the stronger out-of-combat bonus."
+    },
+    "mythical_ancient_ghostatue": {
+      "name": "Mythical Ancient Ghostatue",
+      "option": "\n<#ff7a3eff>Runner<>: After <#e8a800ff>5s<> without attacking or taking damage, gain <#e8a800ff>12%<> <#92dc7bff>Movement Speed<>. When worn with Rapid Boots, use the stronger out-of-combat bonus."
+    },
+    "wizard_boots": {
+      "name": "Wizard Boots",
+      "option": "\n<#ff7a3eff>Plunder<>: Gain <#e8a800ff>6<> gold per champion assist. Shares a <#e8a800ff>48<> gold match cap with Iron Mask and Courage Bulwark. Active Roam and jungle item income take priority."
+    },
+    "boots_of_tranquility": {
+      "name": "Boots of Tranquility",
+      "option": "\n<#ff7a3eff>Bless<>: Gain <#e8a800ff>10%<> increased <#92dc7bff>healing<> received. With Oracle, use the stronger <#92dc7bff>healing<> bonus. Oracle still improves <#92dc7bff>shields<>."
+    },
+    "disaster_truncheon": {
+      "name": "Disaster Truncheon",
+      "option": "\n<#ff7a3eff>The Dead<>: Magic skill hits against champions reduce their Magic Resist by <#e8a800ff>8<> for <#e8a800ff>3s<>. With Genius Wand, only the strongest reduction applies."
+    },
+    "mythical_disaster_truncheon": {
+      "name": "Mythical Disaster Truncheon",
+      "option": "\n<#ff7a3eff>The Dead<>: Magic skill hits against champions reduce their Magic Resist by <#e8a800ff>8<> for <#e8a800ff>3s<>. With Genius Wand, only the strongest reduction applies."
+    },
+    "iron_mask": {
+      "name": "Iron Mask",
+      "option": "\n<#ff7a3eff>Devotion<>: In the Support role, gain <#e8a800ff>4<> gold per champion assist. Shares a <#e8a800ff>48<> gold match cap with Wizard Boots and Courage Bulwark. Active Roam and jungle item income take priority."
+    },
+    "courage_bulwark": {
+      "name": "Courage Bulwark",
+      "option": "\n<#ff7a3eff>Devotion<>: In the Support role, gain <#e8a800ff>4<> gold per champion assist. Shares a <#e8a800ff>48<> gold match cap with Wizard Boots and Iron Mask. Active Roam and jungle item income take priority.\n<#ff7a3eff>Bravery<>: Allies within <#e8a800ff>55<> range gain <#e8a800ff>5%<> Attack and <#a974ffff>Magic Power<>. Encourage takes priority. At an enemy tower, nearby ally minions take <#e8a800ff>8%<> less damage."
+    },
+    "evil_hunter": {
+      "name": "Evil Hunter",
+      "option": "\n<#ff7a3eff>Lifebane<>: Basic hits on champions reduce <#92dc7bff>healing<> and new <#92dc7bff>shields<> by <#e8a800ff>40%<> for <#e8a800ff>2s<>. Shares Lifebane with other anti-heal items.\n<#ff7a3eff>Buster<>: Basic attacks deal <#e8a800ff>8%<> more damage to enemy towers.\n<#e8a800ff>+8<> <#d94c49ff>Physical Penetration<>."
     },
     "ironsword": {
       "name": "[TFM2] Ironsword"
@@ -10620,6 +11292,62 @@
       "name": "Mythical Bloodthirsty King",
       "option": "\n<#ff7a3eff>Bloodlust<>: A hero kill or assist restores <#e8a800ff>15%<> maximum HP over <#e8a800ff>3s<>. Cooldown: <#e8a800ff>10s<>."
     },
+    "great_sword": {
+      "name": "Great Sword",
+      "option": ""
+    },
+    "wild_sword": {
+      "name": "Wild Sword",
+      "option": ""
+    },
+    "spirit_wheel": {
+      "name": "Spirit Wheel",
+      "option": "\n<#ff7a3eff>Soul Steal<>: Gain <#e8a800ff>5<> Soul stacks per champion kill and <#e8a800ff>3<> per assist. Convert <#e8a800ff>15<> stacks into <#e8a800ff>6<> <#a974ffff>Magic Power<>, up to <#e8a800ff>12<> bonus <#a974ffff>Magic Power<>. Death clears unconverted stacks. Shares progress with Soul Scroll."
+    },
+    "soul_scroll": {
+      "name": "Soul Scroll",
+      "option": "\n<#ff7a3eff>Soul Steal<>: Gain <#e8a800ff>5<> Soul stacks per champion kill and <#e8a800ff>3<> per assist. Convert <#e8a800ff>15<> stacks into <#e8a800ff>6<> <#a974ffff>Magic Power<>, up to <#e8a800ff>18<> bonus <#a974ffff>Magic Power<>. Death clears unconverted stacks. Shares progress with Spirit Wheel."
+    },
+    "mythical_soul_scroll": {
+      "name": "Mythical Soul Scroll",
+      "option": "\n<#ff7a3eff>Soul Steal<>: Gain <#e8a800ff>5<> Soul stacks per champion kill and <#e8a800ff>3<> per assist. Convert <#e8a800ff>15<> stacks into <#e8a800ff>6<> <#a974ffff>Magic Power<>, up to <#e8a800ff>18<> bonus <#a974ffff>Magic Power<>. Death clears unconverted stacks. Shares progress with Spirit Wheel."
+    },
+    "ancient_ghostatue": {
+      "name": "Ancient Ghostatue",
+      "option": "\n<#ff7a3eff>Runner<>: After <#e8a800ff>5s<> without attacking or taking damage, gain <#e8a800ff>12%<> <#92dc7bff>Movement Speed<>. When worn with Rapid Boots, use the stronger out-of-combat bonus."
+    },
+    "mythical_ancient_ghostatue": {
+      "name": "Mythical Ancient Ghostatue",
+      "option": "\n<#ff7a3eff>Runner<>: After <#e8a800ff>5s<> without attacking or taking damage, gain <#e8a800ff>12%<> <#92dc7bff>Movement Speed<>. When worn with Rapid Boots, use the stronger out-of-combat bonus."
+    },
+    "wizard_boots": {
+      "name": "Wizard Boots",
+      "option": "\n<#ff7a3eff>Plunder<>: Gain <#e8a800ff>6<> gold per champion assist. Shares a <#e8a800ff>48<> gold match cap with Iron Mask and Courage Bulwark. Active Roam and jungle item income take priority."
+    },
+    "boots_of_tranquility": {
+      "name": "Boots of Tranquility",
+      "option": "\n<#ff7a3eff>Bless<>: Gain <#e8a800ff>10%<> increased <#92dc7bff>healing<> received. With Oracle, use the stronger <#92dc7bff>healing<> bonus. Oracle still improves <#92dc7bff>shields<>."
+    },
+    "disaster_truncheon": {
+      "name": "Disaster Truncheon",
+      "option": "\n<#ff7a3eff>The Dead<>: Magic skill hits against champions reduce their Magic Resist by <#e8a800ff>8<> for <#e8a800ff>3s<>. With Genius Wand, only the strongest reduction applies."
+    },
+    "mythical_disaster_truncheon": {
+      "name": "Mythical Disaster Truncheon",
+      "option": "\n<#ff7a3eff>The Dead<>: Magic skill hits against champions reduce their Magic Resist by <#e8a800ff>8<> for <#e8a800ff>3s<>. With Genius Wand, only the strongest reduction applies."
+    },
+    "iron_mask": {
+      "name": "Iron Mask",
+      "option": "\n<#ff7a3eff>Devotion<>: In the Support role, gain <#e8a800ff>4<> gold per champion assist. Shares a <#e8a800ff>48<> gold match cap with Wizard Boots and Courage Bulwark. Active Roam and jungle item income take priority."
+    },
+    "courage_bulwark": {
+      "name": "Courage Bulwark",
+      "option": "\n<#ff7a3eff>Devotion<>: In the Support role, gain <#e8a800ff>4<> gold per champion assist. Shares a <#e8a800ff>48<> gold match cap with Wizard Boots and Iron Mask. Active Roam and jungle item income take priority.\n<#ff7a3eff>Bravery<>: Allies within <#e8a800ff>55<> range gain <#e8a800ff>5%<> Attack and <#a974ffff>Magic Power<>. Encourage takes priority. At an enemy tower, nearby ally minions take <#e8a800ff>8%<> less damage."
+    },
+    "evil_hunter": {
+      "name": "Evil Hunter",
+      "option": "\n<#ff7a3eff>Lifebane<>: Basic hits on champions reduce <#92dc7bff>healing<> and new <#92dc7bff>shields<> by <#e8a800ff>40%<> for <#e8a800ff>2s<>. Shares Lifebane with other anti-heal items.\n<#ff7a3eff>Buster<>: Basic attacks deal <#e8a800ff>8%<> more damage to enemy towers.\n<#e8a800ff>+8<> <#d94c49ff>Physical Penetration<>."
+    },
     "ironsword": {
       "name": "[TFM2] Ironsword"
     },
@@ -11443,6 +12171,62 @@
     "mythical_bloodthirsty_king": {
       "name": "Mythical Bloodthirsty King",
       "option": "\n<#ff7a3eff>Bloodlust<>: A hero kill or assist restores <#e8a800ff>15%<> maximum HP over <#e8a800ff>3s<>. Cooldown: <#e8a800ff>10s<>."
+    },
+    "great_sword": {
+      "name": "Great Sword",
+      "option": ""
+    },
+    "wild_sword": {
+      "name": "Wild Sword",
+      "option": ""
+    },
+    "spirit_wheel": {
+      "name": "Spirit Wheel",
+      "option": "\n<#ff7a3eff>Soul Steal<>: Gain <#e8a800ff>5<> Soul stacks per champion kill and <#e8a800ff>3<> per assist. Convert <#e8a800ff>15<> stacks into <#e8a800ff>6<> <#a974ffff>Magic Power<>, up to <#e8a800ff>12<> bonus <#a974ffff>Magic Power<>. Death clears unconverted stacks. Shares progress with Soul Scroll."
+    },
+    "soul_scroll": {
+      "name": "Soul Scroll",
+      "option": "\n<#ff7a3eff>Soul Steal<>: Gain <#e8a800ff>5<> Soul stacks per champion kill and <#e8a800ff>3<> per assist. Convert <#e8a800ff>15<> stacks into <#e8a800ff>6<> <#a974ffff>Magic Power<>, up to <#e8a800ff>18<> bonus <#a974ffff>Magic Power<>. Death clears unconverted stacks. Shares progress with Spirit Wheel."
+    },
+    "mythical_soul_scroll": {
+      "name": "Mythical Soul Scroll",
+      "option": "\n<#ff7a3eff>Soul Steal<>: Gain <#e8a800ff>5<> Soul stacks per champion kill and <#e8a800ff>3<> per assist. Convert <#e8a800ff>15<> stacks into <#e8a800ff>6<> <#a974ffff>Magic Power<>, up to <#e8a800ff>18<> bonus <#a974ffff>Magic Power<>. Death clears unconverted stacks. Shares progress with Spirit Wheel."
+    },
+    "ancient_ghostatue": {
+      "name": "Ancient Ghostatue",
+      "option": "\n<#ff7a3eff>Runner<>: After <#e8a800ff>5s<> without attacking or taking damage, gain <#e8a800ff>12%<> <#92dc7bff>Movement Speed<>. When worn with Rapid Boots, use the stronger out-of-combat bonus."
+    },
+    "mythical_ancient_ghostatue": {
+      "name": "Mythical Ancient Ghostatue",
+      "option": "\n<#ff7a3eff>Runner<>: After <#e8a800ff>5s<> without attacking or taking damage, gain <#e8a800ff>12%<> <#92dc7bff>Movement Speed<>. When worn with Rapid Boots, use the stronger out-of-combat bonus."
+    },
+    "wizard_boots": {
+      "name": "Wizard Boots",
+      "option": "\n<#ff7a3eff>Plunder<>: Gain <#e8a800ff>6<> gold per champion assist. Shares a <#e8a800ff>48<> gold match cap with Iron Mask and Courage Bulwark. Active Roam and jungle item income take priority."
+    },
+    "boots_of_tranquility": {
+      "name": "Boots of Tranquility",
+      "option": "\n<#ff7a3eff>Bless<>: Gain <#e8a800ff>10%<> increased <#92dc7bff>healing<> received. With Oracle, use the stronger <#92dc7bff>healing<> bonus. Oracle still improves <#92dc7bff>shields<>."
+    },
+    "disaster_truncheon": {
+      "name": "Disaster Truncheon",
+      "option": "\n<#ff7a3eff>The Dead<>: Magic skill hits against champions reduce their Magic Resist by <#e8a800ff>8<> for <#e8a800ff>3s<>. With Genius Wand, only the strongest reduction applies."
+    },
+    "mythical_disaster_truncheon": {
+      "name": "Mythical Disaster Truncheon",
+      "option": "\n<#ff7a3eff>The Dead<>: Magic skill hits against champions reduce their Magic Resist by <#e8a800ff>8<> for <#e8a800ff>3s<>. With Genius Wand, only the strongest reduction applies."
+    },
+    "iron_mask": {
+      "name": "Iron Mask",
+      "option": "\n<#ff7a3eff>Devotion<>: In the Support role, gain <#e8a800ff>4<> gold per champion assist. Shares a <#e8a800ff>48<> gold match cap with Wizard Boots and Courage Bulwark. Active Roam and jungle item income take priority."
+    },
+    "courage_bulwark": {
+      "name": "Courage Bulwark",
+      "option": "\n<#ff7a3eff>Devotion<>: In the Support role, gain <#e8a800ff>4<> gold per champion assist. Shares a <#e8a800ff>48<> gold match cap with Wizard Boots and Iron Mask. Active Roam and jungle item income take priority.\n<#ff7a3eff>Bravery<>: Allies within <#e8a800ff>55<> range gain <#e8a800ff>5%<> Attack and <#a974ffff>Magic Power<>. Encourage takes priority. At an enemy tower, nearby ally minions take <#e8a800ff>8%<> less damage."
+    },
+    "evil_hunter": {
+      "name": "Evil Hunter",
+      "option": "\n<#ff7a3eff>Lifebane<>: Basic hits on champions reduce <#92dc7bff>healing<> and new <#92dc7bff>shields<> by <#e8a800ff>40%<> for <#e8a800ff>2s<>. Shares Lifebane with other anti-heal items.\n<#ff7a3eff>Buster<>: Basic attacks deal <#e8a800ff>8%<> more damage to enemy towers.\n<#e8a800ff>+8<> <#d94c49ff>Physical Penetration<>."
     },
     "ironsword": {
       "name": "[TFM2] Ironsword"
@@ -12268,6 +13052,62 @@
       "name": "Mythical Bloodthirsty King",
       "option": "\n<#ff7a3eff>Bloodlust<>: A hero kill or assist restores <#e8a800ff>15%<> maximum HP over <#e8a800ff>3s<>. Cooldown: <#e8a800ff>10s<>."
     },
+    "great_sword": {
+      "name": "Great Sword",
+      "option": ""
+    },
+    "wild_sword": {
+      "name": "Wild Sword",
+      "option": ""
+    },
+    "spirit_wheel": {
+      "name": "Spirit Wheel",
+      "option": "\n<#ff7a3eff>Soul Steal<>: Gain <#e8a800ff>5<> Soul stacks per champion kill and <#e8a800ff>3<> per assist. Convert <#e8a800ff>15<> stacks into <#e8a800ff>6<> <#a974ffff>Magic Power<>, up to <#e8a800ff>12<> bonus <#a974ffff>Magic Power<>. Death clears unconverted stacks. Shares progress with Soul Scroll."
+    },
+    "soul_scroll": {
+      "name": "Soul Scroll",
+      "option": "\n<#ff7a3eff>Soul Steal<>: Gain <#e8a800ff>5<> Soul stacks per champion kill and <#e8a800ff>3<> per assist. Convert <#e8a800ff>15<> stacks into <#e8a800ff>6<> <#a974ffff>Magic Power<>, up to <#e8a800ff>18<> bonus <#a974ffff>Magic Power<>. Death clears unconverted stacks. Shares progress with Spirit Wheel."
+    },
+    "mythical_soul_scroll": {
+      "name": "Mythical Soul Scroll",
+      "option": "\n<#ff7a3eff>Soul Steal<>: Gain <#e8a800ff>5<> Soul stacks per champion kill and <#e8a800ff>3<> per assist. Convert <#e8a800ff>15<> stacks into <#e8a800ff>6<> <#a974ffff>Magic Power<>, up to <#e8a800ff>18<> bonus <#a974ffff>Magic Power<>. Death clears unconverted stacks. Shares progress with Spirit Wheel."
+    },
+    "ancient_ghostatue": {
+      "name": "Ancient Ghostatue",
+      "option": "\n<#ff7a3eff>Runner<>: After <#e8a800ff>5s<> without attacking or taking damage, gain <#e8a800ff>12%<> <#92dc7bff>Movement Speed<>. When worn with Rapid Boots, use the stronger out-of-combat bonus."
+    },
+    "mythical_ancient_ghostatue": {
+      "name": "Mythical Ancient Ghostatue",
+      "option": "\n<#ff7a3eff>Runner<>: After <#e8a800ff>5s<> without attacking or taking damage, gain <#e8a800ff>12%<> <#92dc7bff>Movement Speed<>. When worn with Rapid Boots, use the stronger out-of-combat bonus."
+    },
+    "wizard_boots": {
+      "name": "Wizard Boots",
+      "option": "\n<#ff7a3eff>Plunder<>: Gain <#e8a800ff>6<> gold per champion assist. Shares a <#e8a800ff>48<> gold match cap with Iron Mask and Courage Bulwark. Active Roam and jungle item income take priority."
+    },
+    "boots_of_tranquility": {
+      "name": "Boots of Tranquility",
+      "option": "\n<#ff7a3eff>Bless<>: Gain <#e8a800ff>10%<> increased <#92dc7bff>healing<> received. With Oracle, use the stronger <#92dc7bff>healing<> bonus. Oracle still improves <#92dc7bff>shields<>."
+    },
+    "disaster_truncheon": {
+      "name": "Disaster Truncheon",
+      "option": "\n<#ff7a3eff>The Dead<>: Magic skill hits against champions reduce their Magic Resist by <#e8a800ff>8<> for <#e8a800ff>3s<>. With Genius Wand, only the strongest reduction applies."
+    },
+    "mythical_disaster_truncheon": {
+      "name": "Mythical Disaster Truncheon",
+      "option": "\n<#ff7a3eff>The Dead<>: Magic skill hits against champions reduce their Magic Resist by <#e8a800ff>8<> for <#e8a800ff>3s<>. With Genius Wand, only the strongest reduction applies."
+    },
+    "iron_mask": {
+      "name": "Iron Mask",
+      "option": "\n<#ff7a3eff>Devotion<>: In the Support role, gain <#e8a800ff>4<> gold per champion assist. Shares a <#e8a800ff>48<> gold match cap with Wizard Boots and Courage Bulwark. Active Roam and jungle item income take priority."
+    },
+    "courage_bulwark": {
+      "name": "Courage Bulwark",
+      "option": "\n<#ff7a3eff>Devotion<>: In the Support role, gain <#e8a800ff>4<> gold per champion assist. Shares a <#e8a800ff>48<> gold match cap with Wizard Boots and Iron Mask. Active Roam and jungle item income take priority.\n<#ff7a3eff>Bravery<>: Allies within <#e8a800ff>55<> range gain <#e8a800ff>5%<> Attack and <#a974ffff>Magic Power<>. Encourage takes priority. At an enemy tower, nearby ally minions take <#e8a800ff>8%<> less damage."
+    },
+    "evil_hunter": {
+      "name": "Evil Hunter",
+      "option": "\n<#ff7a3eff>Lifebane<>: Basic hits on champions reduce <#92dc7bff>healing<> and new <#92dc7bff>shields<> by <#e8a800ff>40%<> for <#e8a800ff>2s<>. Shares Lifebane with other anti-heal items.\n<#ff7a3eff>Buster<>: Basic attacks deal <#e8a800ff>8%<> more damage to enemy towers.\n<#e8a800ff>+8<> <#d94c49ff>Physical Penetration<>."
+    },
     "ironsword": {
       "name": "[TFM2] Ironsword"
     },
@@ -13092,6 +13932,62 @@
       "name": "Mythical Bloodthirsty King",
       "option": "\n<#ff7a3eff>Bloodlust<>: A hero kill or assist restores <#e8a800ff>15%<> maximum HP over <#e8a800ff>3s<>. Cooldown: <#e8a800ff>10s<>."
     },
+    "great_sword": {
+      "name": "Great Sword",
+      "option": ""
+    },
+    "wild_sword": {
+      "name": "Wild Sword",
+      "option": ""
+    },
+    "spirit_wheel": {
+      "name": "Spirit Wheel",
+      "option": "\n<#ff7a3eff>Soul Steal<>: Gain <#e8a800ff>5<> Soul stacks per champion kill and <#e8a800ff>3<> per assist. Convert <#e8a800ff>15<> stacks into <#e8a800ff>6<> <#a974ffff>Magic Power<>, up to <#e8a800ff>12<> bonus <#a974ffff>Magic Power<>. Death clears unconverted stacks. Shares progress with Soul Scroll."
+    },
+    "soul_scroll": {
+      "name": "Soul Scroll",
+      "option": "\n<#ff7a3eff>Soul Steal<>: Gain <#e8a800ff>5<> Soul stacks per champion kill and <#e8a800ff>3<> per assist. Convert <#e8a800ff>15<> stacks into <#e8a800ff>6<> <#a974ffff>Magic Power<>, up to <#e8a800ff>18<> bonus <#a974ffff>Magic Power<>. Death clears unconverted stacks. Shares progress with Spirit Wheel."
+    },
+    "mythical_soul_scroll": {
+      "name": "Mythical Soul Scroll",
+      "option": "\n<#ff7a3eff>Soul Steal<>: Gain <#e8a800ff>5<> Soul stacks per champion kill and <#e8a800ff>3<> per assist. Convert <#e8a800ff>15<> stacks into <#e8a800ff>6<> <#a974ffff>Magic Power<>, up to <#e8a800ff>18<> bonus <#a974ffff>Magic Power<>. Death clears unconverted stacks. Shares progress with Spirit Wheel."
+    },
+    "ancient_ghostatue": {
+      "name": "Ancient Ghostatue",
+      "option": "\n<#ff7a3eff>Runner<>: After <#e8a800ff>5s<> without attacking or taking damage, gain <#e8a800ff>12%<> <#92dc7bff>Movement Speed<>. When worn with Rapid Boots, use the stronger out-of-combat bonus."
+    },
+    "mythical_ancient_ghostatue": {
+      "name": "Mythical Ancient Ghostatue",
+      "option": "\n<#ff7a3eff>Runner<>: After <#e8a800ff>5s<> without attacking or taking damage, gain <#e8a800ff>12%<> <#92dc7bff>Movement Speed<>. When worn with Rapid Boots, use the stronger out-of-combat bonus."
+    },
+    "wizard_boots": {
+      "name": "Wizard Boots",
+      "option": "\n<#ff7a3eff>Plunder<>: Gain <#e8a800ff>6<> gold per champion assist. Shares a <#e8a800ff>48<> gold match cap with Iron Mask and Courage Bulwark. Active Roam and jungle item income take priority."
+    },
+    "boots_of_tranquility": {
+      "name": "Boots of Tranquility",
+      "option": "\n<#ff7a3eff>Bless<>: Gain <#e8a800ff>10%<> increased <#92dc7bff>healing<> received. With Oracle, use the stronger <#92dc7bff>healing<> bonus. Oracle still improves <#92dc7bff>shields<>."
+    },
+    "disaster_truncheon": {
+      "name": "Disaster Truncheon",
+      "option": "\n<#ff7a3eff>The Dead<>: Magic skill hits against champions reduce their Magic Resist by <#e8a800ff>8<> for <#e8a800ff>3s<>. With Genius Wand, only the strongest reduction applies."
+    },
+    "mythical_disaster_truncheon": {
+      "name": "Mythical Disaster Truncheon",
+      "option": "\n<#ff7a3eff>The Dead<>: Magic skill hits against champions reduce their Magic Resist by <#e8a800ff>8<> for <#e8a800ff>3s<>. With Genius Wand, only the strongest reduction applies."
+    },
+    "iron_mask": {
+      "name": "Iron Mask",
+      "option": "\n<#ff7a3eff>Devotion<>: In the Support role, gain <#e8a800ff>4<> gold per champion assist. Shares a <#e8a800ff>48<> gold match cap with Wizard Boots and Courage Bulwark. Active Roam and jungle item income take priority."
+    },
+    "courage_bulwark": {
+      "name": "Courage Bulwark",
+      "option": "\n<#ff7a3eff>Devotion<>: In the Support role, gain <#e8a800ff>4<> gold per champion assist. Shares a <#e8a800ff>48<> gold match cap with Wizard Boots and Iron Mask. Active Roam and jungle item income take priority.\n<#ff7a3eff>Bravery<>: Allies within <#e8a800ff>55<> range gain <#e8a800ff>5%<> Attack and <#a974ffff>Magic Power<>. Encourage takes priority. At an enemy tower, nearby ally minions take <#e8a800ff>8%<> less damage."
+    },
+    "evil_hunter": {
+      "name": "Evil Hunter",
+      "option": "\n<#ff7a3eff>Lifebane<>: Basic hits on champions reduce <#92dc7bff>healing<> and new <#92dc7bff>shields<> by <#e8a800ff>40%<> for <#e8a800ff>2s<>. Shares Lifebane with other anti-heal items.\n<#ff7a3eff>Buster<>: Basic attacks deal <#e8a800ff>8%<> more damage to enemy towers.\n<#e8a800ff>+8<> <#d94c49ff>Physical Penetration<>."
+    },
     "ironsword": {
       "name": "[TFM2] Ironsword"
     },
@@ -13915,6 +14811,62 @@
     "mythical_bloodthirsty_king": {
       "name": "Mythical Bloodthirsty King",
       "option": "\n<#ff7a3eff>Bloodlust<>: A hero kill or assist restores <#e8a800ff>15%<> maximum HP over <#e8a800ff>3s<>. Cooldown: <#e8a800ff>10s<>."
+    },
+    "great_sword": {
+      "name": "Great Sword",
+      "option": ""
+    },
+    "wild_sword": {
+      "name": "Wild Sword",
+      "option": ""
+    },
+    "spirit_wheel": {
+      "name": "Spirit Wheel",
+      "option": "\n<#ff7a3eff>Soul Steal<>: Gain <#e8a800ff>5<> Soul stacks per champion kill and <#e8a800ff>3<> per assist. Convert <#e8a800ff>15<> stacks into <#e8a800ff>6<> <#a974ffff>Magic Power<>, up to <#e8a800ff>12<> bonus <#a974ffff>Magic Power<>. Death clears unconverted stacks. Shares progress with Soul Scroll."
+    },
+    "soul_scroll": {
+      "name": "Soul Scroll",
+      "option": "\n<#ff7a3eff>Soul Steal<>: Gain <#e8a800ff>5<> Soul stacks per champion kill and <#e8a800ff>3<> per assist. Convert <#e8a800ff>15<> stacks into <#e8a800ff>6<> <#a974ffff>Magic Power<>, up to <#e8a800ff>18<> bonus <#a974ffff>Magic Power<>. Death clears unconverted stacks. Shares progress with Spirit Wheel."
+    },
+    "mythical_soul_scroll": {
+      "name": "Mythical Soul Scroll",
+      "option": "\n<#ff7a3eff>Soul Steal<>: Gain <#e8a800ff>5<> Soul stacks per champion kill and <#e8a800ff>3<> per assist. Convert <#e8a800ff>15<> stacks into <#e8a800ff>6<> <#a974ffff>Magic Power<>, up to <#e8a800ff>18<> bonus <#a974ffff>Magic Power<>. Death clears unconverted stacks. Shares progress with Spirit Wheel."
+    },
+    "ancient_ghostatue": {
+      "name": "Ancient Ghostatue",
+      "option": "\n<#ff7a3eff>Runner<>: After <#e8a800ff>5s<> without attacking or taking damage, gain <#e8a800ff>12%<> <#92dc7bff>Movement Speed<>. When worn with Rapid Boots, use the stronger out-of-combat bonus."
+    },
+    "mythical_ancient_ghostatue": {
+      "name": "Mythical Ancient Ghostatue",
+      "option": "\n<#ff7a3eff>Runner<>: After <#e8a800ff>5s<> without attacking or taking damage, gain <#e8a800ff>12%<> <#92dc7bff>Movement Speed<>. When worn with Rapid Boots, use the stronger out-of-combat bonus."
+    },
+    "wizard_boots": {
+      "name": "Wizard Boots",
+      "option": "\n<#ff7a3eff>Plunder<>: Gain <#e8a800ff>6<> gold per champion assist. Shares a <#e8a800ff>48<> gold match cap with Iron Mask and Courage Bulwark. Active Roam and jungle item income take priority."
+    },
+    "boots_of_tranquility": {
+      "name": "Boots of Tranquility",
+      "option": "\n<#ff7a3eff>Bless<>: Gain <#e8a800ff>10%<> increased <#92dc7bff>healing<> received. With Oracle, use the stronger <#92dc7bff>healing<> bonus. Oracle still improves <#92dc7bff>shields<>."
+    },
+    "disaster_truncheon": {
+      "name": "Disaster Truncheon",
+      "option": "\n<#ff7a3eff>The Dead<>: Magic skill hits against champions reduce their Magic Resist by <#e8a800ff>8<> for <#e8a800ff>3s<>. With Genius Wand, only the strongest reduction applies."
+    },
+    "mythical_disaster_truncheon": {
+      "name": "Mythical Disaster Truncheon",
+      "option": "\n<#ff7a3eff>The Dead<>: Magic skill hits against champions reduce their Magic Resist by <#e8a800ff>8<> for <#e8a800ff>3s<>. With Genius Wand, only the strongest reduction applies."
+    },
+    "iron_mask": {
+      "name": "Iron Mask",
+      "option": "\n<#ff7a3eff>Devotion<>: In the Support role, gain <#e8a800ff>4<> gold per champion assist. Shares a <#e8a800ff>48<> gold match cap with Wizard Boots and Courage Bulwark. Active Roam and jungle item income take priority."
+    },
+    "courage_bulwark": {
+      "name": "Courage Bulwark",
+      "option": "\n<#ff7a3eff>Devotion<>: In the Support role, gain <#e8a800ff>4<> gold per champion assist. Shares a <#e8a800ff>48<> gold match cap with Wizard Boots and Iron Mask. Active Roam and jungle item income take priority.\n<#ff7a3eff>Bravery<>: Allies within <#e8a800ff>55<> range gain <#e8a800ff>5%<> Attack and <#a974ffff>Magic Power<>. Encourage takes priority. At an enemy tower, nearby ally minions take <#e8a800ff>8%<> less damage."
+    },
+    "evil_hunter": {
+      "name": "Evil Hunter",
+      "option": "\n<#ff7a3eff>Lifebane<>: Basic hits on champions reduce <#92dc7bff>healing<> and new <#92dc7bff>shields<> by <#e8a800ff>40%<> for <#e8a800ff>2s<>. Shares Lifebane with other anti-heal items.\n<#ff7a3eff>Buster<>: Basic attacks deal <#e8a800ff>8%<> more damage to enemy towers.\n<#e8a800ff>+8<> <#d94c49ff>Physical Penetration<>."
     },
     "ironsword": {
       "name": "[TFM2] Ironsword"

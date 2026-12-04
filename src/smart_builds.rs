@@ -661,22 +661,12 @@ const MERCURYS_TREADS: &str = "tough_boots";
 const PLATED_STEELCAPS: &str = "warrior_boots";
 const SORCERERS_SHOES: &str = "arcane_boots";
 
-const UPGRADED_BOOTS: [&str; 7] = [
-    BERSERKERS_GREAVES,
-    BOOTS_OF_SWIFTNESS,
-    GLUTTONOUS_GREAVES,
-    IONIAN_BOOTS,
-    MERCURYS_TREADS,
-    PLATED_STEELCAPS,
-    SORCERERS_SHOES,
-];
-
 // Rule 7's slot: the second, where League players finish their boots. A pin or
 // early item there pushes them to the next open slot.
 const BOOTS_SLOT: usize = 1;
 
 pub(crate) fn is_boots(key: &str) -> bool {
-    key == BASE_BOOTS || UPGRADED_BOOTS.contains(&key)
+    key == BASE_BOOTS || crate::role_gear::is_completed_boot(key)
 }
 
 // The enemy team's damage as (physical, magic): one point per champion that

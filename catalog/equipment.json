@@ -494,7 +494,8 @@
       "blade_of_the_heptaseas",
       "hunter_strike",
       "malefic_gun",
-      "bloodlust_axe"
+      "bloodlust_axe",
+      "evil_hunter"
     ],
     "mythical": false,
     "boots": false,
@@ -740,7 +741,8 @@
       "swift_boots",
       "swift_crossbow",
       "windtalker",
-      "legacy_windtalker"
+      "legacy_windtalker",
+      "wild_sword"
     ],
     "mythical": false,
     "boots": false,
@@ -1271,7 +1273,8 @@
       "starlium_scythe",
       "wishing_lantern",
       "arcane_focus",
-      "calamity_reaper"
+      "calamity_reaper",
+      "disaster_truncheon"
     ],
     "mythical": false,
     "boots": false,
@@ -1377,7 +1380,9 @@
       "azure_blade",
       "demon_shoes",
       "enchanted_talisman",
-      "tome_of_evil"
+      "tome_of_evil",
+      "boots_of_tranquility",
+      "disaster_truncheon"
     ],
     "mythical": false,
     "boots": false,
@@ -1401,7 +1406,8 @@
       "glowing_wand",
       "ice_queen_wand",
       "magic_wand",
-      "mystic_container"
+      "mystic_container",
+      "soul_scroll"
     ],
     "mythical": false,
     "boots": false,
@@ -1860,7 +1866,9 @@
       "thunder_belt",
       "twilight_armor",
       "vitality_core",
-      "bloodthirsty_king"
+      "bloodthirsty_king",
+      "ancient_ghostatue",
+      "courage_bulwark"
     ],
     "mythical": false,
     "boots": false,
@@ -2008,7 +2016,9 @@
     "previous": [],
     "next": [
       "radiant_armor",
-      "rapid_boots"
+      "rapid_boots",
+      "ancient_ghostatue",
+      "boots_of_tranquility"
     ],
     "mythical": false,
     "boots": false,
@@ -2035,7 +2045,9 @@
       "oracle",
       "queens_wings",
       "war_axe",
-      "winter_crown"
+      "winter_crown",
+      "ancient_ghostatue",
+      "courage_bulwark"
     ],
     "mythical": false,
     "boots": false,
@@ -2089,7 +2101,8 @@
       "silence_robe",
       "thunder_belt",
       "tough_boots",
-      "runic_mantle"
+      "runic_mantle",
+      "disaster_truncheon"
     ],
     "mythical": false,
     "boots": false,
@@ -2119,7 +2132,9 @@
       "oracle",
       "silence_robe",
       "valkyries_shield",
-      "winter_crown"
+      "winter_crown",
+      "wizard_boots",
+      "iron_mask"
     ],
     "mythical": false,
     "boots": false,
@@ -2424,7 +2439,9 @@
       "rapid_boots",
       "swift_boots",
       "tough_boots",
-      "warrior_boots"
+      "warrior_boots",
+      "wizard_boots",
+      "boots_of_tranquility"
     ],
     "mythical": false,
     "boots": true,
@@ -2976,5 +2993,253 @@
     "legacy": false,
     "custom_adaptation": false,
     "restored_legacy": true
+  },
+  {
+    "key": "great_sword",
+    "name": "Great Sword",
+    "tier": 0,
+    "price": 140,
+    "stats": {
+      "attack": 10
+    },
+    "previous": [],
+    "next": [
+      "wild_sword"
+    ],
+    "mythical": false,
+    "boots": false,
+    "category": "Fighter",
+    "legacy": false,
+    "restored_legacy": true,
+    "custom_adaptation": false
+  },
+  {
+    "key": "wild_sword",
+    "name": "Wild Sword",
+    "tier": 1,
+    "price": 240,
+    "stats": {
+      "attack": 10,
+      "attack_speed_mult": 12
+    },
+    "previous": [
+      "great_sword",
+      "knife"
+    ],
+    "next": [
+      "evil_hunter"
+    ],
+    "mythical": false,
+    "boots": false,
+    "category": "Marksman",
+    "legacy": false,
+    "restored_legacy": true,
+    "custom_adaptation": false
+  },
+  {
+    "key": "spirit_wheel",
+    "name": "Spirit Wheel",
+    "tier": 0,
+    "price": 175,
+    "stats": {
+      "magic_power": 6
+    },
+    "previous": [],
+    "next": [
+      "soul_scroll"
+    ],
+    "mythical": false,
+    "boots": false,
+    "category": "Mage",
+    "legacy": false,
+    "restored_legacy": true,
+    "custom_adaptation": false
+  },
+  {
+    "key": "soul_scroll",
+    "name": "Soul Scroll",
+    "tier": 3,
+    "price": 575,
+    "stats": {
+      "magic_power": 22,
+      "skill_cooldown_mult": 5,
+      "ult_cooldown_mult": 5
+    },
+    "previous": [
+      "spirit_wheel",
+      "mystery_codex"
+    ],
+    "next": [
+      "mythical_soul_scroll"
+    ],
+    "mythical": true,
+    "boots": false,
+    "category": "Mage",
+    "legacy": false,
+    "restored_legacy": true,
+    "custom_adaptation": false
+  },
+  {
+    "key": "ancient_ghostatue",
+    "name": "Ancient Ghostatue",
+    "tier": 3,
+    "price": 660,
+    "stats": {
+      "hp": 470,
+      "hp_regen": 4,
+      "skill_cooldown_mult": 5,
+      "ult_cooldown_mult": 5
+    },
+    "previous": [
+      "ares_belt",
+      "healing_necklace",
+      "heros_ring"
+    ],
+    "next": [
+      "mythical_ancient_ghostatue"
+    ],
+    "mythical": true,
+    "boots": false,
+    "category": "Tank",
+    "legacy": false,
+    "restored_legacy": true,
+    "custom_adaptation": false
+  },
+  {
+    "key": "wizard_boots",
+    "name": "Wizard Boots",
+    "tier": 3,
+    "price": 285,
+    "stats": {
+      "hp": 115,
+      "move_speed_mult": 10
+    },
+    "previous": [
+      "boots",
+      "vitality_crystal"
+    ],
+    "next": [],
+    "mythical": false,
+    "boots": true,
+    "category": "Boots",
+    "legacy": false,
+    "restored_legacy": true,
+    "custom_adaptation": false
+  },
+  {
+    "key": "boots_of_tranquility",
+    "name": "Boots of Tranquility",
+    "tier": 3,
+    "price": 275,
+    "stats": {
+      "hp_regen": 3,
+      "move_speed_mult": 10,
+      "skill_cooldown_mult": 3,
+      "ult_cooldown_mult": 3
+    },
+    "previous": [
+      "boots",
+      "healing_necklace",
+      "magic_necklace"
+    ],
+    "next": [],
+    "mythical": false,
+    "boots": true,
+    "category": "Boots",
+    "legacy": false,
+    "restored_legacy": true,
+    "custom_adaptation": false
+  },
+  {
+    "key": "disaster_truncheon",
+    "name": "Disaster Truncheon",
+    "tier": 3,
+    "price": 655,
+    "stats": {
+      "magic_power": 30,
+      "magic_resistance": 23,
+      "skill_cooldown_mult": 8,
+      "ult_cooldown_mult": 8
+    },
+    "previous": [
+      "magic_wand",
+      "magic_resist_cloak",
+      "magic_necklace"
+    ],
+    "next": [
+      "mythical_disaster_truncheon"
+    ],
+    "mythical": true,
+    "boots": false,
+    "category": "Mage",
+    "legacy": false,
+    "restored_legacy": true,
+    "custom_adaptation": false
+  },
+  {
+    "key": "iron_mask",
+    "name": "Iron Mask",
+    "tier": 1,
+    "price": 190,
+    "stats": {
+      "hp": 145
+    },
+    "previous": [
+      "vitality_crystal"
+    ],
+    "next": [
+      "courage_bulwark"
+    ],
+    "mythical": false,
+    "boots": false,
+    "category": "Support",
+    "legacy": false,
+    "restored_legacy": true,
+    "custom_adaptation": false
+  },
+  {
+    "key": "courage_bulwark",
+    "name": "Courage Bulwark",
+    "tier": 3,
+    "price": 680,
+    "stats": {
+      "hp": 440,
+      "skill_cooldown_mult": 5,
+      "ult_cooldown_mult": 5
+    },
+    "previous": [
+      "iron_mask",
+      "ares_belt",
+      "heros_ring"
+    ],
+    "next": [],
+    "mythical": false,
+    "boots": false,
+    "category": "Support",
+    "legacy": false,
+    "restored_legacy": true,
+    "custom_adaptation": false
+  },
+  {
+    "key": "evil_hunter",
+    "name": "Evil Hunter",
+    "tier": 3,
+    "price": 800,
+    "stats": {
+      "attack": 34,
+      "attack_speed_mult": 16,
+      "flat_physical_penetration": 8
+    },
+    "previous": [
+      "wild_sword",
+      "fury_hammer"
+    ],
+    "next": [],
+    "mythical": false,
+    "boots": false,
+    "category": "Marksman",
+    "legacy": false,
+    "restored_legacy": true,
+    "custom_adaptation": false
   }
 ]
