@@ -1120,3 +1120,85 @@ fn deadly_blade_applies_shared_lifebane_on_basic_hits_only() {
     }
     assert_eq!(host.state.shields, vec![(1, 60)]);
 }
+
+#[test]
+fn soul_steal_awards_once_and_carries_progress_through_upgrade_and_death() {
+    let mut host = Host::new();
+    host.state.inventory = vec!["spirit_wheel".into(), "soul_scroll".into()];
+    let mut wheel = make("spirit_wheel", false, None);
+    let mut scroll = make("soul_scroll", false, None);
+    host.run(|sim| {
+        wheel.on_assist(sim, 0, 0);
+        scroll.on_assist(sim, 0, 0);
+    });
+    assert_eq!((wheel.stacks, scroll.stacks), (0, 3));
+
+    host.state.tick = 1;
+    host.run(|sim| {
+        for _ in 0..3 {
+            scroll.on_kill(sim, 0, 0, 0, 1);
+        }
+    });
+    assert_eq!((scroll.permanent, scroll.stacks), (6, 3));
+    let carry = scroll.on_upgrade("mythical_soul_scroll");
+    let mut mythical = make("soul_scroll", true, None);
+    mythical.on_upgraded_from("soul_scroll", carry);
+    assert_eq!((mythical.permanent, mythical.stacks), (6, 3));
+
+    host.state.tick = 2;
+    host.state.inventory = vec!["mythical_soul_scroll".into()];
+    host.run(|sim| {
+        rules::on_match_tick(sim);
+        mythical.on_dead(sim, 0);
+    });
+    assert_eq!((mythical.permanent, mythical.stacks), (6, 0));
+
+    host.state.tick = 3;
+    host.state.inventory.clear();
+    host.run(|sim| {
+        rules::on_match_tick(sim);
+        assert!(rules::item_memory(sim, 0, "soul_scroll").is_none());
+    });
+}
+
+#[test]
+fn tranquility_improves_healing_but_leaves_shields_to_oracle() {
+    let mut host = Host::new();
+    let mut boots = make("boots_of_tranquility", false, None);
+    host.state.inventory = vec!["boots_of_tranquility".into()];
+    host.run(|sim| {
+        assert!(boots.owns_effects(sim, 0));
+        let game = crate::heal_shield_power::game_of(sim);
+        assert_eq!(rules::recipient_gain(game, 0, 100, false), 110);
+        assert_eq!(rules::recipient_gain(game, 0, 100, true), 100);
+    });
+
+    host.state.tick = 1;
+    host.state.inventory.push("oracle".into());
+    host.run(|sim| {
+        rules::on_match_tick(sim);
+        assert!(boots.owns_effects(sim, 0));
+        let game = crate::heal_shield_power::game_of(sim);
+        assert_eq!(rules::recipient_gain(game, 0, 100, false), 125);
+        assert_eq!(rules::recipient_gain(game, 0, 100, true), 125);
+    });
+}
+
+#[test]
+fn runner_waits_for_the_idle_window_and_ends_on_damage() {
+    let mut host = Host::new();
+    host.state.inventory = vec!["ancient_ghostatue".into()];
+    let mut gear = make("ancient_ghostatue", false, None);
+    let name = "mlbb_shared_runner";
+    host.state.tick = ticks(4.);
+    host.run(|sim| gear.update(sim, 0, 0));
+    assert!(host.state.buffs.iter().all(|buff| buff.name() != name));
+
+    host.state.tick = ticks(6.);
+    host.run(|sim| gear.update(sim, 0, 0));
+    assert!(host.state.buffs.iter().any(|buff| {
+        buff.name() == name && buff.move_speed_mult == 12
+    }));
+    host.run(|sim| gear.on_damaged(sim, 0, 0, 1, 40, DamageTypeV1::Ad, AttackTypeV1::BaseAttack, false));
+    assert!(host.state.removed_buffs.iter().any(|(_, removed)| removed == name));
+}
