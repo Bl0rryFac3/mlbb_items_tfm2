@@ -696,6 +696,9 @@ pub(crate) fn tick(sim: &mut StableSim<'_>) {
             continue;
         };
         let keys = p.item_keys();
+        // The heal hook reads the match's current inventory even when the
+        // boots' own item callback has not refreshed before a heal lands.
+        crate::mlbb::rules::note_boot_healing(sim, id, &keys);
         c.boots = boot(&keys);
         let delta_assists = p.assists().saturating_sub(c.assists);
         let delta_kills = p.kills().saturating_sub(c.kills);

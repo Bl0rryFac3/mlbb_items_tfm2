@@ -1,10 +1,10 @@
-# MLBB Items v1.8.0-rc.2
+# MLBB Items v1.8.0-rc.3
 
 MLBB Items brings Mobile Legends equipment to **Teamfight Manager 2 v0.7.4** on Windows. Plan six-slot builds, adjust item stats and passives, and choose how junglers gear up in your career.
 
 ## Install or update
 
-1. Download the `MLBB_Items_TFM2_0.7.4_v1.8.0-rc.2_Windows.zip` test build.
+1. Download the `MLBB_Items_TFM2_0.7.4_v1.8.0-rc.3_Windows.zip` test build.
 2. Close the game and back up your save and any MLBB Items presets you want to keep.
 3. Move your old `mlbb_items` folder out of `mods`, then extract the ZIP so you have `mods/mlbb_items/mod.mod_info`.
 4. Start the game, disable Riot Items, enable **MLBB Items**, and restart. If items are missing when you open a career, save it, return to the title screen, and load it again. The **Mods** column should show **Match**.

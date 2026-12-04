@@ -1164,10 +1164,9 @@ fn soul_steal_awards_once_and_carries_progress_through_upgrade_and_death() {
 #[test]
 fn tranquility_improves_healing_but_leaves_shields_to_oracle() {
     let mut host = Host::new();
-    let mut boots = make("boots_of_tranquility", false, None);
     host.state.inventory = vec!["boots_of_tranquility".into()];
     host.run(|sim| {
-        assert!(boots.owns_effects(sim, 0));
+        rules::note_boot_healing(sim, 0, &rules::inventory(sim, 0));
         let game = crate::heal_shield_power::game_of(sim);
         assert_eq!(rules::recipient_gain(game, 0, 100, false), 110);
         assert_eq!(rules::recipient_gain(game, 0, 100, true), 100);
@@ -1177,10 +1176,18 @@ fn tranquility_improves_healing_but_leaves_shields_to_oracle() {
     host.state.inventory.push("oracle".into());
     host.run(|sim| {
         rules::on_match_tick(sim);
-        assert!(boots.owns_effects(sim, 0));
+        rules::note_boot_healing(sim, 0, &rules::inventory(sim, 0));
+        rules::note_oracle(sim, 0, 25);
         let game = crate::heal_shield_power::game_of(sim);
         assert_eq!(rules::recipient_gain(game, 0, 100, false), 125);
         assert_eq!(rules::recipient_gain(game, 0, 100, true), 125);
+    });
+    host.state.inventory.clear();
+    host.state.tick = 3;
+    host.run(|sim| {
+        rules::on_match_tick(sim);
+        rules::note_boot_healing(sim, 0, &rules::inventory(sim, 0));
+        assert_eq!(rules::recipient_gain(crate::heal_shield_power::game_of(sim), 0, 100, false), 100);
     });
 }
 

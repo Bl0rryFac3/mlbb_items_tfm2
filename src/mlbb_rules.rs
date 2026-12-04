@@ -180,10 +180,6 @@ pub(super) fn unique(
         let bonus = crate::passive_tuning::value("oracle", "received_bonus", 25.);
         note_oracle(ctx, entity, bonus as usize);
     }
-    if keys.iter().any(|key| key == "boots_of_tranquility") {
-        let bonus = crate::passive_tuning::value("boots_of_tranquility", "received_bonus", 10.);
-        note_tranquility(ctx, entity, bonus as usize);
-    }
     let strongest = keys
         .iter()
         .filter(|k| base(k) == base(key))
@@ -468,7 +464,11 @@ pub(super) fn note_oracle(ctx: &StableSim<'_>, id: usize, percent: usize) {
         u.oracle_until = now + 2;
     });
 }
-fn note_tranquility(ctx: &StableSim<'_>, id: usize, percent: usize) {
+pub(crate) fn note_boot_healing(ctx: &StableSim<'_>, id: usize, keys: &[String]) {
+    if !keys.iter().any(|key| key == "boots_of_tranquility") {
+        return;
+    }
+    let percent = crate::passive_tuning::value("boots_of_tranquility", "received_bonus", 10.) as usize;
     let game = crate::heal_shield_power::game_of(ctx);
     let now = ctx.tick();
     RECIPIENTS.with(|r| {
