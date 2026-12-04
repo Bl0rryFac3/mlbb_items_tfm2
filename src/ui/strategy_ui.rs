@@ -2795,17 +2795,6 @@ fn on_training_tab(ctx: &StableClient<'_>) -> bool {
     tab.to_ascii_lowercase().contains("train")
 }
 
-static TRAINING_REPLAY_BUTTON: super::Registered =
-    super::Registered::new(on_training_replay);
-
-fn on_training_replay(ctx: &mut StableClient<'_>) {
-    if ctx.ui_current_event().is_some_and(|event| {
-        event.kind.is_none() || event.kind == Some(UiEventKindV1::Click)
-    }) {
-        crate::match_builds::training_replay_requested();
-    }
-}
-
 // Breadth-first from the UI root for the node holding the composition test's
 // build block. Bounded by both depth and node count — one wide level can be
 // hundreds of nodes, and this runs on the UI thread.
@@ -4124,12 +4113,6 @@ impl StableExtension for StrategyPicker {
         // below, which tears the editor down. Gated on visibility, since the
         // panel exists while the Training screen is loaded.
         if let Some(tactics) = resolve_comp_tactics(ctx) {
-            if let Some(popup) = tactics.strip_suffix(".tactics") {
-                let replay = format!("{popup}.summary.result.replay");
-                if ctx.ui_visible(&replay) == Some(true) {
-                    TRAINING_REPLAY_BUTTON.register(ctx, &replay);
-                }
-            }
             if ctx.ui_visible(&tactics).unwrap_or(false) {
                 comp_test_host(ctx, &tactics);
                 // After the line above, which points the paths at this host.

@@ -736,15 +736,8 @@ impl Screen {
 
 static SCREEN: Mutex<Option<Screen>> = Mutex::new(None);
 static TRAINING_SCREEN: Mutex<Option<Screen>> = Mutex::new(None);
+static MATCH_LAYOUT: AtomicBool = AtomicBool::new(false);
 static TRAINING_REPLAY: AtomicBool = AtomicBool::new(false);
-
-pub(super) fn training_replay_requested() {
-    if let Ok(mut screen) = TRAINING_SCREEN.lock() {
-        *screen = None;
-    }
-    TRAINING_REPLAY.store(true, Ordering::Relaxed);
-    SOURCES.fetch_add(1, Ordering::Relaxed);
-}
 
 // Sim ticks between two looks at a simulation: twice a second.
 const SCREEN_EVERY: usize = 30;
@@ -1559,6 +1552,18 @@ const RESOLVE_EVERY: u32 = 30;
 // Per-frame entry point, called from the mod's one client hook. Outside a
 // match this is one failed path lookup.
 pub(crate) fn sync(ctx: &mut StableClient<'_>) {
+    // TFM2 retains the Training tab behind its replay. Detect it from the
+    // match root so the grid can resolve a blessing before Check Tactics
+    // has created any of its own UI.
+    let in_match = ctx.ui_exists("ingame");
+    if MATCH_LAYOUT.swap(in_match, Ordering::Relaxed) != in_match {
+        let training = in_match && ctx.client_main_tab().is_some_and(|tab| tab == "Training");
+        if let Ok(mut screen) = TRAINING_SCREEN.lock() {
+            *screen = None;
+        }
+        TRAINING_REPLAY.store(training, Ordering::Relaxed);
+        SOURCES.fetch_add(1, Ordering::Relaxed);
+    }
     let Some(open) = ctx.ui_visible(PANEL) else {
         // The match is over, and everything spawned into its layout with it.
         if with(|panel| std::mem::replace(panel, Panel::new()).up).unwrap_or(false) {
@@ -1573,11 +1578,6 @@ pub(crate) fn sync(ctx: &mut StableClient<'_>) {
             }
             if let Ok(mut screen) = SCREEN.lock() {
                 *screen = None;
-            }
-            if TRAINING_REPLAY.swap(false, Ordering::Relaxed) {
-                if let Ok(mut screen) = TRAINING_SCREEN.lock() {
-                    *screen = None;
-                }
             }
             super::item_spend::clear();
             REGISTERED.forget();
