@@ -54,6 +54,8 @@
 //!     changes how an item is built, never which.
 //! 19. **One Immolate item** of [`IMMOLATE_ITEMS`]: only the strongest burn
 //!     held lands, so a second would be wasted.
+//! 20. **One percentage-penetration item** of Malefic Roar, Malefic Gun, or
+//!     Divine Glaive, including their Mythical variants.
 //!
 //! The rules only replace AI picks: a pinned slot is kept and counts toward the
 //! budgets like any other item, and an earlier slot wins over a later one.
@@ -293,6 +295,7 @@ pub(crate) enum Reason {
     SecondImmolate,
     SecondTyphoon,
     SecondFrenzy,
+    SecondPercentPenetration,
     MandateWithoutCc,
     // An item that answers to healing, shielding or buffing an ally, on a
     // support whose kit does none of that.
@@ -842,6 +845,15 @@ fn is_typhoon_item(key: &str) -> bool {
     matches!(crate::build_config::base_slug(key), "windtalker" | "legacy_windtalker")
 }
 
+// Finished equipment with a percentage penetration passive. Flat penetration
+// components and effects do not compete for this AI build slot.
+fn is_percent_penetration_item(key: &str) -> bool {
+    matches!(
+        crate::build_config::base_slug(key),
+        "malefic_roar" | "malefic_gun" | "divine_glaive"
+    )
+}
+
 // What a build's items have spent of the rules' budgets, plus its [`Fit`].
 // Holds the trait table so a catalog scan is hash lookups, not lock
 // acquisitions.
@@ -859,6 +871,7 @@ pub(crate) struct Budget {
     immolate_item: bool,
     typhoon_item: bool,
     frenzy_item: bool,
+    percent_penetration_item: bool,
     fit: Fit,
 }
 
@@ -874,6 +887,7 @@ impl Budget {
             immolate_item: false,
             typhoon_item: false,
             frenzy_item: false,
+            percent_penetration_item: false,
             fit,
         }
     }
@@ -935,6 +949,8 @@ impl Budget {
             Some(Reason::SecondTyphoon)
         } else if self.frenzy_item && crate::mlbb::rules::group(key) == Some("frenzy") {
             Some(Reason::SecondFrenzy)
+        } else if self.percent_penetration_item && is_percent_penetration_item(key) {
+            Some(Reason::SecondPercentPenetration)
         } else if self.cuts_healing && traits.cuts_healing {
             Some(Reason::Grievous)
         } else if self.crit_chance + traits.crit_chance > CRIT_CAP {
@@ -980,6 +996,7 @@ impl Budget {
         self.immolate_item |= is_immolate_item(key);
         self.typhoon_item |= is_typhoon_item(key);
         self.frenzy_item |= crate::mlbb::rules::group(key) == Some("frenzy");
+        self.percent_penetration_item |= is_percent_penetration_item(key);
     }
 }
 
@@ -1485,5 +1502,16 @@ mod typhoon_tests {
         budget.take("legacy_windtalker");
         assert_eq!(budget.rejects("windtalker"), Some(Reason::SecondTyphoon));
         assert_eq!(budget.rejects("mythical_windtalker"), Some(Reason::SecondTyphoon));
+    }
+
+    #[test]
+    fn percent_penetration_budget_recognizes_mythical_variants() {
+        let fit = fit("unknown", crate::build_config::Role::Any);
+        let budget = Budget::spent(["mythical_malefic_roar"], fit);
+
+        for key in ["malefic_gun", "divine_glaive", "mythical_divine_glaive"] {
+            assert_eq!(budget.rejects(key), Some(Reason::SecondPercentPenetration));
+        }
+        assert!(!is_percent_penetration_item("genius_wand"));
     }
 }

@@ -79,15 +79,28 @@ fn rank(key: &str) -> (usize, usize) {
         key.starts_with("mythical_") as usize,
     )
 }
+pub(super) fn burning_soul_rate(key: &str) -> f64 {
+    let default = if key == "molten_essence" { 0.3 } else { 0.6 };
+    crate::passive_tuning::value(key, "burn", default)
+}
+
 pub(crate) fn selected<'a>(keys: &'a [String], family: &str) -> Option<&'a str> {
-    // Equal strength: deterministic first inventory entry; stronger finished effect wins.
-    let mut best: Option<&str> = None;
-    for key in keys {
-        if group(key) == Some(family) && best.is_none_or(|old| rank(key) > rank(old)) {
-            best = Some(key);
+    // Equal strength and tier keep the earliest slot.
+    let mut best = None;
+    for key in keys.iter().filter(|key| group(key) == Some(family)) {
+        let tier = rank(key);
+        let effect = if family == "burning_soul" {
+            let rarity_multiplier = if tier.1 == 1 { 1.25 } else { 1.0 };
+            burning_soul_rate(base(key)) * rarity_multiplier
+        } else {
+            0.0
+        };
+        let priority = (effect, tier);
+        if best.is_none_or(|(_, previous)| priority > previous) {
+            best = Some((key.as_str(), priority));
         }
     }
-    best
+    best.map(|(key, _)| key)
 }
 pub(super) fn active(ctx: &StableSim<'_>, entity: usize, key: &str, family: &str) -> bool {
     let keys = inventory(ctx, entity);

@@ -1822,14 +1822,7 @@ impl StableItem for MlbbItem {
                     self.procs.push_magic(
                         ctx,
                         target,
-                        self.power(
-                            max as f64
-                                * if self.spec.key == "molten_essence" {
-                                    self.tune("burn", 0.3) / 100.
-                                } else {
-                                    self.tune("burn", 0.6) / 100.
-                                },
-                        ),
+                        self.power(max as f64 * rules::burning_soul_rate(&self.spec.key) / 100.),
                     );
                     if self.spec.key == "cursed_helmet" {
                         self.buff(

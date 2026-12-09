@@ -172,6 +172,7 @@ static SMART_BOOTS: AtomicBool = AtomicBool::new(true);
 static OWN_TEAM_ONLY: AtomicBool = AtomicBool::new(true);
 // The loaded save's toggles have been read.
 static SETTINGS_LOADED: AtomicBool = AtomicBool::new(false);
+static SETTINGS_GENERATION: AtomicU64 = AtomicU64::new(0);
 // A toggle has changed since the save was last written to.
 static SETTINGS_DIRTY: AtomicBool = AtomicBool::new(false);
 
@@ -1117,12 +1118,15 @@ pub fn sync_settings(ctx: &mut mod_api_stable::StableClient<'_>) {
         }
         return;
     }
+    if !crate::item_stats::save_ready(ctx) {
+        return;
+    }
+    let generation = crate::item_stats::save_generation();
+    if SETTINGS_GENERATION.swap(generation, Ordering::Relaxed) != generation {
+        SETTINGS_LOADED.store(false, Ordering::Relaxed);
+        SETTINGS_DIRTY.store(false, Ordering::Relaxed);
+    }
     if !SETTINGS_LOADED.load(Ordering::Relaxed) {
-        // The save's namespace reads empty on some frames while it is still
-        // loading. `item_stats` waits that out, and its word is taken here.
-        if !crate::item_stats::loaded() {
-            return;
-        }
         let saved = |key: &str| {
             ctx.save_get_string(key)
                 .and_then(|text| text.trim().parse::<bool>().ok())
