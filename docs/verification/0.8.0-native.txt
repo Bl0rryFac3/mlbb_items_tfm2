@@ -1,0 +1,14 @@
+riot-1.1.0 RVA_BUY_ITEM 0x126ee80 entry=True signature=True bytes=16
+riot-1.1.0 RVA_REALLOC 0x3d2a4a0 entry=True signature=True bytes=12
+riot-1.1.0 CL_LAUNCHER_RVA 0x15b71b0 entry=True signature=True bytes=17
+riot-1.1.0 SEEDCTOR_RVA 0x1ba93a0 entry=True signature=True bytes=12
+riot-1.1.0 SPAWN_RVA 0x15ba450 entry=True signature=True bytes=12
+riot-1.1.0 ROUTE_PICKER_RVA 0xf5ebf0 entry=True signature=True bytes=48
+riot-1.1.0 ROUTE_GRAPH_RVA 0x1fa5790 entry=True signature=True bytes=48
+riot-1.1.0 ITEMNET_FORWARD_RVA 0x1684510 entry=True signature=False bytes=19
+riot-1.1.0 HEAL_RVA 0x1f3c360 entry=True signature=True bytes=12
+riot-1.1.0 SHIELD_RVA 0x1f3adb0 entry=True signature=True bytes=13
+riot-1.1.0 CATALOG_BUILDER_RVA 0x20fa140 entry=True signature=True bytes=48
+mlbb-e141662 SDK_SHIELD_RVA 0x3510100 entry=False signature=False bytes=12
+mlbb-e141662 LANDING_RVA 0x1be1110 entry=False signature=False bytes=12
+mlbb-e141662 MITIGATION_RVA 0x1cfcfb0 entry=False signature=False bytes=13
