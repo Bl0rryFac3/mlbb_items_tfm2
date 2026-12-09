@@ -1,6 +1,5 @@
 //! Catalog filter adapted from shirograhm/riot-items-tfm2 release 1.1.0.
-//! Only the 0.8.0 catalog test build installs this. As in the reference,
-//! removed game-owned boxes are not freed by the mod's allocator.
+//! The game destroys removed item boxes. It retains ownership of the catalog backing buffer.
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::{catalog_name_in, install_post_hook, safe_read_u64};
@@ -45,6 +44,27 @@ static INSTALLED: AtomicU64 = AtomicU64::new(0); // 0 untried, 1 installed, 2 fa
 static CATALOGS: AtomicU64 = AtomicU64::new(0); // catalogs filtered
 static OBSERVED: AtomicU64 = AtomicU64::new(0);
 
+// PROCESS_MEMORY_COUNTERS_EX on x64. PrivateUsage measures the entire process.
+#[repr(C)]
+#[derive(Default)]
+struct MemoryCounters {
+    size: u32,
+    faults: u32,
+    counters: [usize; 9],
+}
+
+#[link(name = "psapi")]
+extern "system" {
+    fn GetProcessMemoryInfo(process: usize, counters: *mut MemoryCounters, size: u32) -> i32;
+}
+
+fn private_bytes() -> Option<usize> {
+    let size = core::mem::size_of::<MemoryCounters>() as u32;
+    let mut memory = MemoryCounters { size, ..Default::default() };
+    let ok = unsafe { GetProcessMemoryInfo(super::GetCurrentProcess(), &mut memory, size) };
+    (ok != 0).then_some(memory.counters[8])
+}
+
 // Whether catalog entry `index`, of item `key`, is one of the game's: a data
 // item anywhere, a classic item only in the game's own slots.
 fn denied(index: u64, key: &str) -> bool {
@@ -61,12 +81,34 @@ fn is_classic(key: &str) -> bool {
             .any(|&(_, game)| game == key)
 }
 
+// The game calls this with RCX pointing to its {cap, ptr, len} header,
+// then separately frees the outer buffer. Only the entries are destroyed.
+const DROP_ENTRIES_RVA: usize = 0x171cf0;
+
+fn verified_drop_entries() -> bool {
+    let mut bytes = Vec::new();
+    let address = super::exe_base_addr() + DROP_ENTRIES_RVA;
+    if !unsafe { super::safe_read_bytes(address, 192, &mut bytes) } {
+        return false;
+    }
+    bytes.iter().fold(0xcbf29ce484222325u64, |hash, byte| {
+        (hash ^ u64::from(*byte)).wrapping_mul(0x100000001b3)
+    }) == 0xc0e3fa872d378585
+}
+
 pub(crate) fn install() {
     if super::exe_path().and_then(|p| std::fs::metadata(p).ok()).map(|m| m.len()) != Some(103_913_984) {
         crate::hook::build_status("vanilla.install", "unrecognized executable size".into());
         return;
     }
     if INSTALLED.load(Ordering::Relaxed) != 0 {
+        return;
+    }
+    // Standalone catalog builds skip tactics_init, which normally enables
+    // guarded reads. Without this every callback returns before inspecting len.
+    super::seh_install();
+    if !verified_drop_entries() {
+        crate::hook::build_status("vanilla.install", "catalog destruction routine mismatch".into());
         return;
     }
     let r = unsafe {
@@ -116,6 +158,9 @@ unsafe extern "win64" fn filter(regs: *mut u64, _stack: *const u64, _caller: u64
             crate::hook::build_status("vanilla.layout", format!("expected 30 classic items, found {classic_count}"));
             return;
         }
+        // Reserve before moving ownership. After compaction the game's vector
+        // owns only its prefix and this temporary buffer owns the removed boxes.
+        let mut removed = Vec::<[u64; 2]>::with_capacity(len as usize);
         let mut kept = 0usize;
         for i in 0..len {
             let keep = match keys[i as usize].as_deref() {
@@ -129,14 +174,24 @@ unsafe extern "win64" fn filter(regs: *mut u64, _stack: *const u64, _caller: u64
                     dst.write(src.read());
                 }
                 kept += 1;
+            } else {
+                removed.push(((ptr + i as usize * 16) as *const [u64; 2]).read());
             }
         }
         if kept as u64 != len {
             ((out + 0x10) as *mut u64).write(kept as u64);
+            let drop_entries: unsafe extern "win64" fn(*const [usize; 3]) =
+                core::mem::transmute(super::exe_base_addr() + DROP_ENTRIES_RVA);
+            drop_entries(&[removed.capacity(), removed.as_ptr() as usize, removed.len()]);
             let catalogs = CATALOGS.fetch_add(1, Ordering::Relaxed) + 1;
+            if catalogs == 1 {
+                let after: Vec<_> = (0..kept).map(|i| catalog_name_in(ptr, kept as u64, i as u64)).collect();
+                crate::hook::build_status("vanilla.before", format!("{keys:?}"));
+                crate::hook::build_status("vanilla.after", format!("{after:?}"));
+            }
             // The first few catalogs only: the builder runs per match and more.
-            if catalogs <= 3 {
-                crate::hook::build_status("vanilla.filter", format!("catalog {catalogs}: {len} entries, {} vanilla removed, {kept} retained", len - kept as u64));
+            if catalogs <= 3 || catalogs.is_power_of_two() {
+                crate::hook::build_status("vanilla.filter", format!("catalog {catalogs}: {len} entries, {} vanilla removed, {kept} retained, private_bytes={:?}", len - kept as u64, private_bytes()));
             }
         }
     }));
