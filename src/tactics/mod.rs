@@ -20,6 +20,8 @@ use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU64, AtomicU8, AtomicUsize,
 use std::sync::Mutex;
 
 pub mod driver;
+#[cfg(feature = "catalog-test-080")]
+pub(crate) mod vanilla_removal;
 pub(crate) mod heal_shield;
 
 const TRACE_FILES: bool = false;

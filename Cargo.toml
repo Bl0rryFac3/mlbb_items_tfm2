@@ -3,6 +3,9 @@ name = "mlbb_items"
 version = "1.8.0"
 edition = "2021"
 
+[features]
+catalog-test-080 = []
+
 [lib]
 crate-type = ["cdylib"]
 

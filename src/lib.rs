@@ -466,4 +466,18 @@ fn init(host: &StableHost) -> StableMod {
     reg
 }
 
+#[cfg(not(feature = "catalog-test-080"))]
 declare_stable_mod!(init);
+
+#[cfg(feature = "catalog-test-080")]
+fn catalog_test_init(_host: &StableHost) -> StableMod {
+    let mut reg = StableMod::new("mlbb_items");
+    let (configs, _) = config::load();
+    mlbb::register(&mut reg, &configs);
+    reg.add_item_build_hook(item_build_hook::ConfiguredBuilds);
+    tactics::vanilla_removal::install();
+    reg
+}
+
+#[cfg(feature = "catalog-test-080")]
+declare_stable_mod!(catalog_test_init);

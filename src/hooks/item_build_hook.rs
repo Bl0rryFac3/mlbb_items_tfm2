@@ -75,7 +75,7 @@ impl StableItemBuildHook for ConfiguredBuilds {
 
     fn decide_build(&self, ctx: &StableItemBuildContext<'_>) -> Vec<usize> {
         let _probe = crate::perf::Probe::start(crate::perf::Section::StableBuildHook);
-        let base = ctx.base_build();
+        let base = repair_base_build(ctx);
         // `ctx.team()` is only a 0/1 side index, so this hook cannot tell the
         // player's side apart; `own_team_only` hands configured builds to the
         // native buy detour instead. Smart Builds still runs here, since it
@@ -84,7 +84,7 @@ impl StableItemBuildHook for ConfiguredBuilds {
         let configured = if own_team_only {
             None
         } else {
-            self.configured_build(ctx)
+            self.configured_build(ctx, &base)
         };
         let merged = configured.unwrap_or_else(|| build_config::MergedBuild {
             items: base.to_vec(),
@@ -106,11 +106,11 @@ impl StableItemBuildHook for ConfiguredBuilds {
             ));
         enforce_smart_build(ctx, &mut build, &merged.pinned, &merged.reserved, later_open, if own_team_only {crate::role_gear::Choice::shared_default()} else {build_config::gear_for(ctx.champion_key(),champion_role(ctx))});
         if own_team_only {
-            own = remember_pinned_build(ctx, &build);
+            own = remember_pinned_build(ctx, &build, &base);
         }
         note_for_match_panel(ctx, &build, own.as_deref());
 
-        if build.is_empty() || build == base {
+        if build.is_empty() || build == ctx.base_build() {
             Vec::new()
         } else {
             build
@@ -124,6 +124,7 @@ impl ConfiguredBuilds {
     fn configured_build(
         &self,
         ctx: &StableItemBuildContext<'_>,
+        base: &[usize],
     ) -> Option<build_config::MergedBuild> {
         let config = build_config::load_cached();
         if config.is_empty() {
@@ -141,7 +142,7 @@ impl ConfiguredBuilds {
             ctx.champion_key(),
             role,
             |key| ctx.item_index(key),
-            ctx.base_build(),
+            base,
         )
     }
 }
@@ -152,6 +153,30 @@ fn is_selectable_final(ctx: &StableItemBuildContext<'_>, index: usize) -> bool {
     ctx.item_key(index).is_some_and(|key| {
         crate::mlbb::is_final_key(key) && crate::jungle_mode::current().allows(key)
     })
+}
+
+// Repair the host route before pin merging. Otherwise a missing AI entry
+// before a later pin can make merge_build stop before it reaches the pin.
+fn repair_base_build(ctx: &StableItemBuildContext<'_>) -> Vec<usize> {
+    let mut route = ctx.base_build().to_vec();
+    let slots = build_config::game_slots().max(route.len());
+    let mut candidates = (0..ctx.item_count()).filter(|&i| {
+        is_selectable_final(ctx, i) && !ctx.base_build().contains(&i)
+            && ctx.item_key(i).is_some_and(|key| !smart_builds::is_boots(key))
+    });
+    for slot in 0..slots {
+        if route.get(slot).is_some_and(|&i| is_selectable_final(ctx, i)) {
+            continue;
+        }
+        let Some(pick) = candidates.next() else { break };
+        if slot == route.len() {
+            route.push(pick);
+        } else {
+            route[slot] = pick;
+        }
+    }
+    route.retain(|&i| is_selectable_final(ctx, i));
+    route
 }
 
 fn champion_role(ctx: &StableItemBuildContext<'_>) -> build_config::Role {
@@ -177,12 +202,13 @@ fn lineup_table(ctx: &StableItemBuildContext<'_>) -> Option<std::sync::Arc<win_r
 fn remember_pinned_build(
     ctx: &StableItemBuildContext<'_>,
     unpinned: &[usize],
+    base: &[usize],
 ) -> Option<Vec<usize>> {
     // Publishes the pin snapshot `pin_row` reads.
     build_config::load_cached();
     let mut row = build_config::pin_row(ctx.champion_key(), champion_role(ctx));
     row.resize(build_config::picker_slots(), None);
-    let merged = build_config::merge_pin_row(&row, |key| ctx.item_index(key), ctx.base_build());
+    let merged = build_config::merge_pin_row(&row, |key| ctx.item_index(key), base);
     if !merged.pinned.contains(&true) && merged.reserved.is_empty() && build_config::gear_for(ctx.champion_key(),champion_role(ctx))==Default::default() && !crate::role_gear::wants_roam_boots(champion_role(ctx),build_config::gear_for(ctx.champion_key(),champion_role(ctx))) {
         return None;
     }
@@ -297,6 +323,31 @@ mod tests {
             assert!(matches!(ConfiguredBuilds.score_item(&ctx, candidate, 1000.0),
                 StableDraftDecision::Replace(score) if score < 0.0));
         }
+    }
+
+    #[test]
+    fn short_old_build_fills_unknown_slots_before_later_pins() {
+        let names = ["brand_of_condemnation", "mythical_clock_of_destiny",
+            "mythical_glowing_wand", "mythical_blood_wings", "mythical_ice_queen_wand"];
+        let keys: Vec<_> = names.iter().map(|name| StrV1::from_str(name)).collect();
+        let old = [usize::MAX, 0, 3];
+        let raw = ItemBuildCtxV1 {
+            size: std::mem::size_of::<ItemBuildCtxV1>(), team: 0, lane: 2,
+            champion_key: StrV1::from_str("mlbb_cecilion"),
+            item_keys_ptr: keys.as_ptr(), item_keys_len: keys.len(),
+            item_categories_ptr: std::ptr::null(), item_tiers_ptr: std::ptr::null(),
+            base_build_ptr: old.as_ptr(), base_build_len: old.len(),
+            ally_champions_ptr: std::ptr::null(), ally_champions_len: 0,
+            enemy_champions_ptr: std::ptr::null(), enemy_champions_len: 0,
+        };
+        let ctx = unsafe { StableItemBuildContext::from_raw(&raw).unwrap() };
+        let route = repair_base_build(&ctx);
+        assert_eq!(route, [1, 2, 3, 4]);
+        let merged = build_config::merge_pin_row(
+            &[None, None, None, Some("clock_of_destiny".into())],
+            |key| ctx.item_index(key), &route);
+        assert_eq!(merged.items, [2, 3, 4, 1]);
+        assert_eq!(merged.pinned, [false, false, false, true]);
     }
 
     #[test]
