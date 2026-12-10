@@ -101,6 +101,7 @@ fn discover(ui: &impl CatalogUi) -> Vec<String> {
 }
 pub(crate) const RECIPE_PANE: &str = "mlbb_recipe_detail";
 const NATIVE_DETAIL: [&str; 3] = ["desc", "sub_items_section", "upper_items_section"];
+const DETAIL_HEADER: [&str; 9] = ["name", "price", "tier", "gold", "icon", "bg", "background", "item_icon", "icon_bg"];
 const LINE_H: u32 = 24;
 const SEARCH_BAR: &str = "mlbb_item_search";
 const DETAIL_EMPTY: &str = "mlbb_detail_empty";
@@ -210,7 +211,7 @@ impl Detail {
 #[derive(Default)]
 struct RecipePane {
     selected: Option<Detail>,
-    visible_before: Option<[Option<bool>; 3]>,
+    visible_before: Option<Vec<(String, bool)>>,
     viewport: Option<Viewport>,
     alternate: bool,
     appearance: Option<((u64, u64), String, u8)>,
@@ -390,15 +391,13 @@ fn prepare_search(ctx: &mut StableClient<'_>, contents: &str) -> Option<String> 
 }
 
 impl RecipePane {
-    fn restore(&mut self, ctx: &mut StableClient<'_>, detail: &str, pane: &str) {
+    fn restore(&mut self, ctx: &mut StableClient<'_>, _detail: &str, pane: &str) {
         if self.viewport.take().is_some() && ctx.ui_exists(pane) {
             ctx.ui_remove_node(pane);
         }
         if let Some(visible) = self.visible_before.take() {
-            for (node, visible) in NATIVE_DETAIL.into_iter().zip(visible) {
-                if let Some(visible) = visible {
-                    ctx.ui_set_visible(&format!("{detail}.{node}"), visible);
-                }
+            for (path, visible) in visible {
+                ctx.ui_set_visible(&path, visible);
             }
         }
         self.selected = None;
@@ -454,12 +453,15 @@ impl RecipePane {
     }
 
     fn suppress_native(&self, ctx: &mut StableClient<'_>, detail: &str) -> bool {
-        NATIVE_DETAIL.into_iter().all(|node| {
-            let path = format!("{detail}.{node}");
-            match ctx.ui_visible(&path) {
-                Some(true) => ctx.ui_set_visible(&path, false),
+        let paths: Vec<String> = match &self.visible_before {
+            Some(nodes) => nodes.iter().map(|(path, _)| path.clone()).collect(),
+            None => NATIVE_DETAIL.iter().map(|node| format!("{detail}.{node}")).collect(),
+        };
+        paths.iter().all(|path| {
+            match ctx.ui_visible(path) {
+                Some(true) => ctx.ui_set_visible(path, false),
                 Some(false) => true,
-                None => !ctx.ui_exists(&path) || ctx.ui_set_visible(&path, false),
+                None => !ctx.ui_exists(path) || ctx.ui_set_visible(path, false),
             }
         })
     }
@@ -588,7 +590,18 @@ impl RecipePane {
 
         let already_owned = self.visible_before.is_some();
         if !already_owned {
-            self.visible_before = Some(NATIVE_DETAIL.map(|node| ctx.ui_visible(&format!("{detail}.{node}"))));
+            // The 0.8 layout adds native content below the item header.
+            // Hide those children while the mod's scrollable body owns that space.
+            let native = ctx.ui_child_names(&detail).into_iter().filter_map(|child| {
+                if DETAIL_HEADER.contains(&child.as_str())
+                    || matches!(child.as_str(), RECIPE_PANE | DETAIL_EMPTY)
+                {
+                    return None;
+                }
+                let path = format!("{detail}.{child}");
+                ctx.ui_visible(&path).map(|visible| (path, visible))
+            }).collect();
+            self.visible_before = Some(native);
         }
         // The game can re-show these sections every frame. Content updates
         // and stock-card scans are on independent, slower cadences.
