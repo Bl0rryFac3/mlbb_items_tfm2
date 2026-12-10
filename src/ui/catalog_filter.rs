@@ -173,6 +173,8 @@ struct Detail {
     key: String,
     width: u32,
     stats: Vec<String>,
+    price: Option<usize>,
+    tier: usize,
     effect: String,
     rows: [Vec<(&'static str, Option<usize>)>; 2],
 }
@@ -201,8 +203,12 @@ impl Detail {
             effect = format!("{}
 {}", notes.join(" · "), effect).trim().into();
         }
+        let base = key.strip_prefix("mythical_").unwrap_or(key);
+        let (_, _, base_tier, _, _) = crate::mlbb::catalog_rows().find(|row| row.0 == base)?;
         Some(Self {
             key: key.to_owned(), width, rows, effect,
+            price: super::item_spend::step_price(key),
+            tier: if key == base { base_tier } else { 5 },
             stats: super::match_builds::catalog_stat_lines(key),
         })
     }
@@ -276,14 +282,24 @@ fn recipe_source(id: &str, detail: &Detail) -> String {
     let name_width = width.saturating_sub(165);
     let cost_x = width.saturating_sub(110);
     let icon_sheet = crate::strategy_ui::ICON_SHEET;
+    let header_height = 48;
     let stat_height = detail.stats.len() as u32 * LINE_H;
     let effect_height = effect_height(&detail.effect, width);
-    let effect_y = stat_height + if stat_height > 0 && effect_height > 0 { 12 } else { 0 };
+    let effect_y = header_height + stat_height + if stat_height > 0 && effect_height > 0 { 12 } else { 0 };
     let mut y = effect_y + effect_height;
-    let mut rows = String::new();
+    let key = &detail.key;
+    let tier = detail.tier;
+    let price = detail.price.map(|amount| format!(" · {amount} G")).unwrap_or_default();
+    let mut rows = format!(r##"
+        #summary_icon:image {{ width:36px; height:36px; source:"{icon_sheet}"; rect_tag:"{key}"; ignore_event:true; }}
+        #summary:label {{ @"asset/base/style/main#label"; x:48px; width:{name_width}px;
+            height:36px; size:16; align_y:Center; color:#d6b76dff; ignore_event:true;
+            text:"Tier {tier}{price}";
+        }}
+    "##);
     if stat_height > 0 {
         let _ = write!(rows, r##"#stats:label {{
-          @"asset/base/style/main#label"; width:{width}px; height:{stat_height}px;
+          @"asset/base/style/main#label"; y:{header_height}px; width:{width}px; height:{stat_height}px;
           size:18; line_height:{LINE_H}; ignore_event:true;
         }}"##);
     }
@@ -592,7 +608,13 @@ impl RecipePane {
         if !already_owned {
             // The 0.8 layout adds native content below the item header.
             // Hide those children while the mod's scrollable body owns that space.
-            let native = ctx.ui_child_names(&detail).into_iter().filter_map(|child| {
+            let mut children = ctx.ui_child_names(&detail);
+            for node in NATIVE_DETAIL {
+                if !children.iter().any(|child| child == node) {
+                    children.push(node.to_owned());
+                }
+            }
+            let native = children.into_iter().filter_map(|child| {
                 if DETAIL_HEADER.contains(&child.as_str())
                     || matches!(child.as_str(), RECIPE_PANE | DETAIL_EMPTY)
                 {

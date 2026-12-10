@@ -21,3 +21,19 @@ The screenshots below were captured from the supplied game. The quick simulation
 ![Training Tactics](screenshots/v080-training-builds.png)
 
 ![Quick simulation result](screenshots/v080-training-result.png)
+
+## Follow-up branch
+
+The first rerun reproduced the Training failure. The editor showed Boots + Retribution and saved item pins, while the simulation ran in Classic and ignored the pins. A second build checked the selected lineup on the first simulation tick. The start callback's player list was empty, and the first tick supplied all ten selected champion IDs. The subsequent replay of that same fixture reported Training and Retribution.
+
+The second quick simulation finished after 48,165 ticks. Seven of its ten inventories filled all six slots, with MLBB items in every occupied slot. Duplicate Mythicals and missed pins persisted, including on both junglers. This verifies six-slot capacity and replay mode selection. Smart Builds selection, first-purchase behavior and the Retribution badges still need live verification. Timing varies with match length, and these runs do not establish a performance change.
+
+![Six-slot inventories in the follow-up Training result](screenshots/v080-followup-training-result.png)
+
+Item Info also showed overlapping native and mod details on Spirit Wheel. The follow-up changes the visibility of the underlying native details while the recipe pane is open.
+
+![Spirit Wheel showing overlap before the Item Info fix](screenshots/v080-followup-overlap.png)
+
+The first UI fix removed the duplicate layers for Berserker’s Fury and Spirit Wheel in Wine. It also hid the native icon, tier and price. The next source revision renders those values in the mod’s own pane.
+
+![Spirit Wheel after removing the duplicate native details](screenshots/v080-followup-catalog.png)
