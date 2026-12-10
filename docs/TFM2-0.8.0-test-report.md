@@ -37,3 +37,7 @@ Item Info also showed overlapping native and mod details on Spirit Wheel. The fo
 The first UI fix removed the duplicate layers for Berserker’s Fury and Spirit Wheel in Wine. It also hid the native icon, tier and price. The next build displayed Spirit Wheel’s icon, Tier 1, 175 G, colored Soul Steal text and Soul Scroll recipe together in Wine.
 
 ![Spirit Wheel after removing the duplicate native details and restoring its metadata](screenshots/v080-followup-item-info.png)
+
+Build Stats showed Demon’s historical purchases through slot six, including Ancient Ghostatue in two games. Build Planner opened from that champion and accepted Ancient Ghostatue into the draft, displaying its estimated cost range and the first completed item. This exercised the draft editor and did not establish that the shop follows its pins.
+
+![A Legacy item selected in Build Planner on 0.8.0](screenshots/v080-followup-planner.png)
