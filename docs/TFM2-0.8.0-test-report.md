@@ -49,3 +49,7 @@ The first purchase-path revision sent confirmed Training matches through the exi
 ![Quick Simulation after applying later saved pins and replacing automatic duplicates](screenshots/v080-followup-pins-result.png)
 
 ABI 13 reports damage after landing and exposes combined shield HP. It provides no lethal-hit interception or handle to inspect or remove a specific shield layer. Riot Items’ Guardian Angel uses an undying buff and checks for one HP, which fails MLBB Immortality’s existing rule that naturally reaching one HP must leave its cooldown available. The item attack callback also lacks the host’s full mitigation context for flat and target-scaled penetration. These three mechanics still need a compatible implementation and live checks.
+
+A second revision recognized the complete Composition Test lineup during spawn. The matching 5v5 quick simulation started in Retribution at tick zero. Both junglers bought Boots on the first tick, then upgraded to their configured Wizard Boots and Boots of Tranquility. Ice Mage and Magic Knight bought their opposite Soul Scroll and Disaster Truncheon pins in the requested order. Cavalry bought the first five pinned items and ended with a component in slot six. No final inventory repeated a Mythical key. The result screen and replay both opened. Checks for other pin combinations, forced-role rule interactions, and the three passive regressions are still open.
+
+![Training results with saved first-slot and later pins applied](screenshots/v080-startup-pins-result.png)
