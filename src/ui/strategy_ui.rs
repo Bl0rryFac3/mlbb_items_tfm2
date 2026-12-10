@@ -104,8 +104,8 @@ impl Default for Strings {
             col_focus: "COMPONENTS".into(),
             focus_offense: "Offense".into(),
             focus_defense: "Defense".into(),
-            unique_on: "Smart Builds (Boots)".into(),
-            unique_off: "Smart Builds (No Boots)".into(),
+            unique_on: "Boots".into(),
+            unique_off: "No Boots".into(),
             scope_all: "Apply To All Players".into(),
             scope_own: "Apply To Your Players Only".into(),
             side_blue: "Blue Team".into(),
@@ -335,6 +335,24 @@ const COMP_SLOT_GAP: f32 = 10.0;
 const COMP_INSET: u32 = 24;
 const COMP_WIDTH: u32 = 1280 - 2 * COMP_INSET;
 const COMP_TOP_FALLBACK: i32 = 182;
+
+// The least height the editor gets in the composition test: its chrome and
+// five rows. The 0.8.0 dark and light designs size the dialog to the game's own
+// build rows (two on a lane test), which left the editor room for about two of
+// its rows; the classic design's dialog is taller and is left alone.
+const COMP_SLOT_MIN_H: f32 = CHROME_H as f32 + 5.0 * (ROW_HEIGHT as f32 + ROW_SPACING as f32);
+
+// The dialog's bottom buttons, which the game places under its own rows and
+// which are moved down together when the editor needs the room.
+const COMP_BOTTOM_BUTTONS: [&str; 3] = ["back", "open_champion_select", "run"];
+
+// The dialog's padding under those buttons, as the game leaves it (24px, the
+// dialog's padding on every side).
+const COMP_DIALOG_BOTTOM: i32 = 24;
+
+// What [`ensure_comp_slot_height`] last set: the buttons' y in the tactics
+// panel and the dialog's height. `None` while the game's own layout stands.
+static COMP_GROWN: Mutex<Option<(i32, i32)>> = Mutex::new(None);
 
 // The Team tab's fourth column, left showing (the panel is narrowed to 1364px
 // for it) so the Matchup card, which only game code can populate, stays on
@@ -757,6 +775,22 @@ fn is_mod_item(key: &str) -> bool {
         .unwrap_or(false)
 }
 
+// [`MOD_FINALS`] in registration order without repeats, built once: it never
+// changes after `init`. The automatic 5th and 6th items are drawn from it
+// (`tactics`), the same on every machine of a multiplayer session.
+static MOD_FINAL_LIST: OnceLock<Vec<String>> = OnceLock::new();
+
+pub(crate) fn mod_final_items() -> &'static [String] {
+    MOD_FINAL_LIST.get_or_init(|| {
+        let finals = MOD_FINALS.lock().map(|f| f.clone()).unwrap_or_default();
+        let mut seen = std::collections::HashSet::new();
+        finals
+            .into_iter()
+            .filter(|key| seen.insert(key.clone()))
+            .collect()
+    })
+}
+
 // [`MOD_FINALS`] as a set, built once: it never changes after `init`, and the
 // item-build hook asks about every final of every player on parallel sim
 // workers.
@@ -767,12 +801,7 @@ static MOD_FINAL_SET: OnceLock<std::collections::HashSet<String>> = OnceLock::ne
 // registered in `init`, matches run later.
 pub(crate) fn is_mod_final_item(key: &str) -> bool {
     MOD_FINAL_SET
-        .get_or_init(|| {
-            MOD_FINALS
-                .lock()
-                .map(|finals| finals.iter().cloned().collect())
-                .unwrap_or_default()
-        })
+        .get_or_init(|| mod_final_items().iter().cloned().collect())
         .contains(key)
 }
 
@@ -2837,6 +2866,7 @@ fn comp_test_host(ctx: &mut StableClient<'_>, tactics: &str) {
     let builds = format!("{tactics}.builds");
 
     shrink_team_tactics(ctx, tactics);
+    ensure_comp_slot_height(ctx, tactics);
 
     // Measured against the header and the Back button, which stay visible, not
     // the hidden block it replaces. The dialog is resized at runtime and the
@@ -2944,7 +2974,65 @@ fn shrink_team_tactics(ctx: &mut StableClient<'_>, tactics: &str) {
     // Absolute rect to parent-relative property, as the editor popup does; the
     // block's top is read live.
     let top = (strategy.1 - panel.1).round() as i32 + TEAM_TACTICS_HEIGHT + BUILD_HEADER_GAP;
-    ctx.ui_set_properties(&format!("{tactics}.build_header"), &format!("y: {top}px;"));
+    ctx.ui_set_properties(
+        &format!("{tactics}.build_header"),
+        &format!("y: {top}px;"),
+    );
+}
+
+// Gives the editor at least `COMP_SLOT_MIN_H` above the bottom buttons: where
+// the game left less, the buttons move down and the dialog grows by as much,
+// keeping its margin under them. Every value is absolute and re-asserted each
+// frame, like the rest of this host, so it cannot creep. The dialog is centred
+// on screen, so it grows both ways; everything here is read relative to the
+// tactics panel and does not mind.
+fn ensure_comp_slot_height(ctx: &mut StableClient<'_>, tactics: &str) {
+    let Some(dialog) = tactics.strip_suffix(".tactics") else {
+        return;
+    };
+    let (Some(panel), Some(header), Some(back), Some(popup)) = (
+        ctx.ui_node_rect(tactics),
+        ctx.ui_node_rect(&format!("{tactics}.build_header")),
+        ctx.ui_node_rect(&format!("{tactics}.back")),
+        ctx.ui_node_rect(dialog),
+    ) else {
+        return;
+    };
+    if header.3 <= 0.0 {
+        return;
+    }
+    let back_y = (back.1 - panel.1).round() as i32;
+    let mut grown = COMP_GROWN.lock().unwrap_or_else(|e| e.into_inner());
+
+    // The buttons still where this last put them: keep the dialog at that
+    // height too, in case the game set its own since.
+    let target = match *grown {
+        Some((y, height)) if y == back_y => Some((y, height)),
+        _ => {
+            let needed =
+                (header.1 + header.3 - panel.1 + 2.0 * COMP_SLOT_GAP + COMP_SLOT_MIN_H).round()
+                    as i32;
+            if back_y >= needed {
+                None // the game's own layout has the room (the classic design)
+            } else {
+                // From the buttons' new bottom, never from the dialog's current
+                // height, which may be this function's own from a frame ago.
+                let height = (panel.1 - popup.1).round() as i32
+                    + needed
+                    + back.3.round() as i32
+                    + COMP_DIALOG_BOTTOM;
+                Some((needed, height))
+            }
+        }
+    };
+    *grown = target;
+    let Some((y, height)) = target else {
+        return;
+    };
+    for button in COMP_BOTTOM_BUTTONS {
+        ctx.ui_set_properties(&format!("{tactics}.{button}"), &format!("y: {y}px;"));
+    }
+    ctx.ui_set_properties(dialog, &format!("height: {height}px;"));
 }
 
 // Width comes from the training dialog. A fit-width label may report a narrow

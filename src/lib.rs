@@ -379,31 +379,7 @@ impl StableServerExtension for NativeTapExtension {
         // And its own Item Rules setting, not the last save's.
         item_tiers::server_started();
 
-        match hook::install_hook() {
-            Ok(address) => {
-                eprintln!("mlbb_items: hook_installed address=0x{address:x}");
-            }
-            Err(error) if error == "hook already installed" => {}
-            Err(error) => {
-                eprintln!("mlbb_items: hook_refused error={error}");
-                hook::build_status("route-hook", format!("refused: {error}"));
-                // Resolution failed diagnostics
-                match hook::candidate_report() {
-                    Ok(candidates) => {
-                        eprintln!(
-                            "mlbb_items: hook_candidates count={}",
-                            candidates.len()
-                        );
-                        for candidate in candidates {
-                            eprintln!("mlbb_items: hook_candidate {candidate}");
-                        }
-                    }
-                    Err(error) => {
-                        eprintln!("mlbb_items: hook_candidates_failed error={error}");
-                    }
-                }
-            }
-        }
+        hook::build_status("training-route", "The legacy Training route override is unavailable on game 0.8.0.".to_owned());
     }
 }
 

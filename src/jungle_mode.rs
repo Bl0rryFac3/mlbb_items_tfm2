@@ -59,6 +59,7 @@ impl Mode {
 }
 
 static MODE: AtomicU8 = AtomicU8::new(0);
+static CLIENT_GENERATION: AtomicU64 = AtomicU64::new(u64::MAX);
 static LOADED: AtomicBool = AtomicBool::new(false);
 static UNSUPPORTED: AtomicBool = AtomicBool::new(false);
 static REQUESTED: AtomicU8 = AtomicU8::new(NO_REQUEST);
@@ -102,6 +103,7 @@ pub(crate) fn current() -> Mode {
 
 pub(crate) fn sync(ctx: &mut StableClient<'_>) {
     if !ctx.save_can_write() {
+        CLIENT_GENERATION.store(u64::MAX, Ordering::Release);
         if LOADED.swap(false, Ordering::AcqRel) {
             REQUESTED.store(NO_REQUEST, Ordering::Release);
             UNSUPPORTED.store(false, Ordering::Release);
@@ -109,7 +111,15 @@ pub(crate) fn sync(ctx: &mut StableClient<'_>) {
         }
         return;
     }
-    if !LOADED.load(Ordering::Acquire) && crate::item_stats::loaded() {
+    if !crate::item_stats::save_ready(ctx) {
+        return;
+    }
+    let generation = crate::item_stats::save_generation();
+    let previous = CLIENT_GENERATION.swap(generation, Ordering::AcqRel);
+    if previous != generation || !LOADED.load(Ordering::Acquire) {
+        if previous != generation {
+            REQUESTED.store(NO_REQUEST, Ordering::Release);
+        }
         load(ctx.save_get_string(SAVE_KEY).as_deref());
         load_history(ctx.save_get_string(HISTORY_KEY).as_deref());
     }

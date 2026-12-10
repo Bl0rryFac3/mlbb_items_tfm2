@@ -2,8 +2,10 @@
 //! (`LogisticSGDAgent::get_item_builds_list`). It is fail-closed: if the target
 //! cannot be identified unambiguously, nothing is patched.
 //!
-//! The stable hook scores league candidates. This detour also validates the
-//! actual returned routes for league and training before the first purchase.
+//! League builds are decided in `item_build_hook` on the stable API; this stays
+//! because its arguments are the only route to the item catalog and the full
+//! champion roster, and because the engine never asks the stable hook about
+//! training-screen builds.
 //!
 //! The target comes from `hook-target.json` beside the DLL (`rva` or
 //! `signature`), else [`FALLBACK_SIGNATURE`], and must be a `.pdata` function
@@ -58,8 +60,20 @@ const STOLEN_LEN: usize = PROLOGUE_PUSHES.len();
 
 const ABSOLUTE_JUMP_LEN: usize = 12;
 
-// The 0.7.4 scorer at 0x2bd1200 calls the item beam search, which in turn
-// calls ITEMNET_FORWARD_RVA. The 48-byte entry signature is unique in .text.
+// 0.8.0: still not migrated; the beam search's only caller is `0x16f28a0` (5988 bytes), the
+// beta's rewritten function, and the bytes below still match nothing.
+//
+// 0.8.0-beta rewrote this function: the beam search's only caller is now `0x1a8de70` (5956 bytes,
+// frame 0x368), which reads two stack arguments where `detour` expects four, so its signature
+// differs and it was NOT migrated. The bytes below match nothing on 0.8.0-beta, so the hook stays
+// off there (fail-closed) until the new argument list is worked out.
+//
+// Signature for game 0.7.4, where the target is `0x2bd1200` (2709 bytes; the beam search's only
+// caller, frame 0x238): the same 48 bytes as 0.7.0 (`0x267e2f0`), the shape of 0.6.2, 0.6.4, 0.6.5 and
+// 0.7.0-beta. 0.7.1 through 0.7.3 used the other shape (`0x305a6b0` / `0x25bdbd0` / `0x271a680`, 2628
+// bytes, frame 0x218, ending `0x18, 0x02` / `0x80, 0x01` / `0x78, 0x01` / `0x4C, 0x89, 0xCB`, the
+// same 48 bytes as 0.7.0-beta2's `0x2dcbef0`); the two alternate. On 0.7.4 the 48 bytes are unique
+// and 47 match twice, so do not shorten it.
 //
 // When it is stale, league builds still work but training-screen builds and the
 // tactics half stop. Re-run `tools/find_item_build_hook.py` and paste the
@@ -428,30 +442,9 @@ unsafe fn detour(
     mode: bool,
 ) -> Vec<Vec<usize>> {
     let _probe = crate::perf::Probe::start(crate::perf::Section::NativeBuildHook);
-    let roster_career = build_config::roster_career();
-    // `agent` is the tactics half's only route to the game's `Database`;
-    // `record_item_net` validates it and keeps the first one that sticks.
-    crate::tactics::driver::record_item_net(agent as *const LogisticSGDAgent as usize);
-
-    // Which items exist and which are final, for the tactics half. The guard
-    // avoids allocating two strings per item on every call, since the argument
-    // is built per call.
-    if !crate::tactics::driver::item_catalog_recorded() {
-        crate::tactics::driver::record_item_catalog(
-            items
-                .iter()
-                .map(|item| {
-                    (
-                        item.key().to_string(),
-                        item.next_tier().iter().map(ToString::to_string).collect(),
-                    )
-                })
-                .collect(),
-        );
-    }
-
     // The full 60-champion roster (mod champions included) for the build
     // editor; the stable hook only sees one match's ten.
+    let roster_career = build_config::roster_career();
     build_config::record_champion_roster(roster_career, champion_ids);
     let has_mlbb = items.iter().any(|item| crate::mlbb::active_key(&item.key().to_string()));
     if build_config::note_catalog(has_mlbb, items.len()) {

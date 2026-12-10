@@ -8,10 +8,7 @@ use std::sync::{
 };
 
 fn stock_key(key: &str) -> bool {
-    key == "ironsword"
-        || crate::item_catalog::GAME_ITEM_NAMES
-            .iter()
-            .any(|(_, native)| *native == key)
+    crate::tactics::driver::stock_equipment_key(key)
 }
 fn stock_label(label: &str) -> bool {
     let label = label.trim();

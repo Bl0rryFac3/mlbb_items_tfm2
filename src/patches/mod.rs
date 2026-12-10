@@ -75,14 +75,6 @@ const ALERT_FRAMES: u32 = 120;
 // the scale of `item_build_hook`'s bonuses (a mod final gets 0.5).
 pub(crate) const LEAN_SCORE: f32 = 0.2;
 
-// What the 5th and 6th items' network pick (`tactics::network_pick`) adds at
-// full lean, as a share of how far apart the game's item network puts that
-// pick's candidates. The network's scores have no fixed scale, and a flat
-// [`LEAN_SCORE`] outweighed it: wherever it rated the candidates alike, every
-// champion took the patch's buffed items. At this share, a buff lifts only an
-// item the network already rates near the top.
-pub(crate) const LEAN_SPREAD: f32 = 0.25;
-
 // The command the client sends its server extension to post a patch's article
 // at once. Otherwise it waits for a management tick, which an idle management
 // screen never has.
@@ -132,8 +124,10 @@ pub(crate) fn leaning(key: &str) -> f32 {
 // -- the save's state -----------------------------------------------------------
 
 struct Session {
-    // The save's state has been read.
+    // The save's state has been read, and under which of the host's connection
+    // generations (`item_stats::save_generation`).
     loaded: bool,
+    generation: u64,
     state: State,
     // The state has changed since it was last written to the save.
     dirty: bool,
@@ -152,6 +146,7 @@ impl Session {
     const fn new() -> Self {
         Self {
             loaded: false,
+            generation: 0,
             state: State {
                 format: 0,
                 version: None,
@@ -862,13 +857,22 @@ pub(crate) fn sync(ctx: &mut StableClient<'_>) {
         }
         return;
     }
-    // The save's namespace reads empty on some frames while loading;
-    // `item_stats`' word that the save has answered is taken for this state
-    // too.
-    if !crate::item_stats::loaded() {
+    // The save's namespace reads empty on some frames while loading, and must
+    // not be written then; `item_stats`' word that the save has answered (on
+    // ABI 12+, the host's) is taken for this state too.
+    if !crate::item_stats::save_ready(ctx) {
         return;
     }
+    // A new generation (a save switch or a reconnect that never passed the
+    // menu): as at the menu, this save's own state is read afresh.
+    let generation = crate::item_stats::save_generation();
+    if session.loaded && session.generation != generation {
+        *session = Session::new();
+        live::rebuild(base::base(), &State::default());
+        take_queue(&session.state);
+    }
     if !session.loaded {
+        session.generation = generation;
         session.state = ctx
             .save_get_string(KEY)
             .and_then(|text| read_state(&text))

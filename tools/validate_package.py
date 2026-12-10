@@ -67,14 +67,14 @@ for k,r in frames.items():
  rect=tuple(round(r[c]*1280) for c in ['x','y','w','h']);assert rect not in rects;rects.add(rect)
  x,y,w,h=rect;assert w==h==64 and x+w<=1280 and y+h<=1280
  if k.startswith('mythical_'):assert im.getpixel((x+2,y+2))==(165,107,255,255)
-meta=json.loads((R/'mod.mod_info').read_text());assert meta['mod_id']=='mlbb_items' and meta['dependencies']==[{'mod_id':'base','version':'=0.7.4'}]
+meta=json.loads((R/'mod.mod_info').read_text());assert meta['mod_id']=='mlbb_items' and meta['dependencies']==[{'mod_id':'base','version':'=0.8.0'}]
 for old,new in json.loads((R/'mod.override_info').read_text()).items():
  address=new['remapping'];assert address.startswith('asset/mlbb_items/')
  rel=address.removeprefix('asset/mlbb_items/')
  assert any((R/(rel+ext)).is_file() for ext in ['', '.ui','.sprite_sheet','.png','.i18n','.item_setting']),address
 hook=(R/'src/hooks/hook.rs').read_text();assert 'create_trampoline(target)?' in hook and 'patch_target(target)?' in hook and 'game_core::' in hook
 assert '    6\n}' in (R/'src/build_config.rs').read_text()
-assert 'VERSION_0_7_2' in (R/'src/tactics/mod.rs').read_text() or '0.7.2' in (R/'src/tactics/mod.rs').read_text()
+assert 'GAME_EXE_SIZE_080' in (R/'src/tactics/mod.rs').read_text()
 print(f'PASS: {len(spec)} base items (including 6 Forged and 7 restored classic jungle items), {pairs} upgrade pairs, {expected} registrations, {len(frames)} distinct atlas frames, {len(texts)} tooltip locales, recipe links, behavior coverage, overrides and hook source invariants.')
 
 from build_patch_defaults import defaults

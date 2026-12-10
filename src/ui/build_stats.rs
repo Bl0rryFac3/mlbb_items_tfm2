@@ -187,8 +187,8 @@ fn build_error(row: &ChampionRow, catalog: &std::collections::BTreeMap<String, i
     None
 }
 
-const STATS_PANELS: [&str; 4] = ["champion", "athlete", "team", "item_stats"];
-const NATIVE_FILTERS: [&str; 4] = ["position", "patch", "year_filter", "league_filter"];
+const STATS_PANELS: [&str; 5] = ["champion", "athlete", "team", "power", "item_stats"];
+const NATIVE_FILTERS: [&str; 6] = ["position", "patch", "year_filter", "league_filter", "view", "power_region"];
 const ITEM_FILTERS: [&str; 9] = [
     "item_lane", "item_tier", "item_category", "item_patch", "item_lane_list",
     "item_tier_list", "item_category_list", "item_patch_list", "item_category_catch",
@@ -203,6 +203,16 @@ fn suppress_other_stats_ui(ctx: &mut StableClient<'_>) {
     }
 }
 
+fn filter_for_tab(filter: &str, tab: &str) -> bool {
+    match filter {
+        "power_region" => tab == "power",
+        "view" => matches!(tab, "champion" | "athlete" | "team"),
+        "position" => matches!(tab, "champion" | "athlete"),
+        "patch" => tab == "champion",
+        "year_filter" | "league_filter" => matches!(tab, "champion" | "athlete" | "team"),
+        _ => false,
+    }
+}
 fn restore_native(ctx:&mut StableClient<'_>,tab:&str){
  let panel=if tab=="item"{"item_stats"}else{tab};
  ctx.ui_set_visible(PANEL,false);
@@ -210,8 +220,8 @@ fn restore_native(ctx:&mut StableClient<'_>,tab:&str){
  ctx.ui_set_visible(NAME,false);
  ctx.ui_set_visible(ITEM_SEARCH,false);
  for id in STATS_PANELS{ctx.ui_set_visible(&format!("{ROOT}.data.{id}"),id==panel);}
- for id in NATIVE_FILTERS{ctx.ui_set_visible(&format!("{ROOT}.{id}"),tab!="item");}
- for id in ["champion","athlete","team","item","build_stats"]{
+ for id in NATIVE_FILTERS{ctx.ui_set_visible(&format!("{ROOT}.{id}"),filter_for_tab(id, tab));}
+ for id in ["champion","athlete","team","power","item","build_stats"]{
   let p=format!("{ROOT}.tabs.{id}");let lit=id==tab;
   ctx.ui_set_properties(&p,&crate::strategy_ui::tab_style("image","label",lit));
   ctx.ui_set_properties(&p,&crate::strategy_ui::tab_style("selected_image","selected_label",lit));
@@ -235,7 +245,7 @@ fn maintain_screen(ctx:&mut StableClient<'_>)->bool{
   EVENTS.forget();
   if !ctx.ui_spawn_source(ROOT,"mlbb_build_stats_visit:empty {ignore_event:true;width:0px;height:0px;}"){return false}
  }
- for id in ["build_stats","champion","athlete","team","item"]{EVENTS.register(ctx,&format!("{ROOT}.tabs.{id}"));}
+ for id in ["build_stats","champion","athlete","team","power","item"]{EVENTS.register(ctx,&format!("{ROOT}.tabs.{id}"));}
  true
 }
 fn event(ctx:&mut StableClient<'_>){
@@ -250,7 +260,7 @@ fn event(ctx:&mut StableClient<'_>){
         s.painted.clear();
         return;
     }
-    if ["champion", "athlete", "team", "item"].contains(&id) && e.path == format!("{ROOT}.tabs.{id}") {
+    if ["champion", "athlete", "team", "power", "item"].contains(&id) && e.path == format!("{ROOT}.tabs.{id}") {
         let active = s.open;
         s.open = false;
         reset_preview(&mut s);
@@ -510,7 +520,7 @@ pub(crate) fn sync(ctx:&mut StableClient<'_>){
     if ctx.ui_visible(PANEL) == Some(false) { ctx.ui_set_visible(PANEL, true); }
     return;
  }
- for id in ["champion","athlete","team","item","build_stats"]{let lit=id=="build_stats";let p=format!("{ROOT}.tabs.{id}");ctx.ui_set_properties(&p,&crate::strategy_ui::tab_style("image","label",lit));ctx.ui_set_properties(&p,&crate::strategy_ui::tab_style("selected_image","selected_label",lit));}
+ for id in ["champion","athlete","team","power","item","build_stats"]{let lit=id=="build_stats";let p=format!("{ROOT}.tabs.{id}");ctx.ui_set_properties(&p,&crate::strategy_ui::tab_style("image","label",lit));ctx.ui_set_properties(&p,&crate::strategy_ui::tab_style("selected_image","selected_label",lit));}
  let revision = s.balance_only.then_some(stamp.balance.as_str());
  let table = item_stats::build_table(revision);
  let chosen_patch = patch(&s,&table);
@@ -929,8 +939,8 @@ fn draw_plan(
   let image=icon("i",10,10,"tough_boots");assert!(image.contains("item_icons_640X640\""));assert!(!image.contains("#sheet"));assert!(image.contains("rect_tag:"));
   assert_eq!(image.chars().filter(|c|*c=='{').count(),image.chars().filter(|c|*c=='}').count());
  }
- #[test]fn build_stats_is_a_fifth_vanilla_style_tab_inside_the_existing_statistics_screen(){
-  let layout=include_str!("../../ui/layout/statistics.ui");assert!(layout.contains("#build_stats:color_selectable"));let tabs=layout.split("#position:dropdown").next().unwrap();assert_eq!(tabs.matches("width: 186px;").count()+tabs.matches("width:186px;").count(),5);
+ #[test]fn build_stats_is_a_sixth_vanilla_style_tab_inside_the_existing_statistics_screen(){
+  let layout=include_str!("../../ui/layout/statistics.ui");assert!(layout.contains("#build_stats:color_selectable"));let tabs=layout.split("#position:dropdown").next().unwrap();assert_eq!(tabs.matches("width: 154px;").count(),6);
   assert_eq!(layout.chars().filter(|c|*c=='{').count(),layout.chars().filter(|c|*c=='}').count());assert!(!layout.contains("MLBB Item Tools"));
  }
 }
@@ -1001,17 +1011,17 @@ fn draw_plan(
   STATE.lock().unwrap().page=3;
   // The engine removes its whole Statistics tree while simulating days.
   h.nodes.clear();h.callbacks.clear();paint(&mut h);assert!(!STATE.lock().unwrap().open);assert_eq!(STATE.lock().unwrap().page,0);
-  h.nodes.insert(ROOT.into());paint(&mut h);assert_eq!(h.callbacks.len(),5);
+  h.nodes.insert(ROOT.into());paint(&mut h);assert_eq!(h.callbacks.len(),6);
   // Each native tab stays selected after another tick; its table is restored.
-  for tab in ["champion","athlete","team","item"]{
+  for tab in ["champion","athlete","team","power","item"]{
    click(&mut h,&format!("{ROOT}.tabs.build_stats"));paint(&mut h);click(&mut h,&format!("{ROOT}.tabs.{tab}"));paint(&mut h);
    assert!(!STATE.lock().unwrap().open);assert_eq!(h.visible.get(PANEL),Some(&false));let table=if tab=="item"{"item_stats"}else{tab};assert_eq!(h.visible.get(&format!("{ROOT}.data.{table}")),Some(&true));
    for filter in NATIVE_FILTERS {
-       assert_eq!(h.visible.get(&format!("{ROOT}.{filter}")), Some(&(tab != "item")));
+       assert_eq!(h.visible.get(&format!("{ROOT}.{filter}")), Some(&filter_for_tab(filter, tab)));
    }
   }
   // Catch a full rebuild even if the root is already back at the next tick.
-  click(&mut h,&format!("{ROOT}.tabs.build_stats"));h.nodes.clear();h.callbacks.clear();h.nodes.insert(ROOT.into());paint(&mut h);assert!(!STATE.lock().unwrap().open);assert_eq!(h.callbacks.len(),5);
+  click(&mut h,&format!("{ROOT}.tabs.build_stats"));h.nodes.clear();h.callbacks.clear();h.nodes.insert(ROOT.into());paint(&mut h);assert!(!STATE.lock().unwrap().open);assert_eq!(h.callbacks.len(),6);
   click(&mut h,&format!("{ROOT}.tabs.build_stats"));paint(&mut h);
   STATE.lock().unwrap().roster.insert("mlbb_angela".into());
   {

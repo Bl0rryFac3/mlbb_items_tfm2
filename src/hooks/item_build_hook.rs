@@ -1,22 +1,26 @@
-use mod_api_stable::{StableDraftDecision, StableItemBuildContext, StableItemBuildHook};
+use mod_api_stable::{StableItemBuildContext, StableItemBuildHook};
 
 use crate::item_stats::win_rates;
 use crate::{build_config, smart_builds};
 
+// What [`slot_score`] starts a final at: any mod final; a support item on a
+// support that prefers them (Smart Builds rule 9); a heal, shield or buff item
+// on a support that prefers those (rule 17).
 const MOD_ITEM_SCORE_BONUS: f32 = 0.5;
-
-// Bonus for a support item on a support that prefers them (Smart Builds rule
-// 9): above the mod's other items, below the engine's own class picks. The
-// score scale is undocumented, so this is a guess.
 const SUPPORT_ITEM_SCORE_BONUS: f32 = 1.0;
-
-// Bonus for a heal, shield or buff item on a support that prefers those (Smart
-// Builds rule 17).
 const ALLY_AID_ITEM_SCORE_BONUS: f32 = 1.5;
 
 pub struct ConfiguredBuilds;
 
 impl StableItemBuildHook for ConfiguredBuilds {
+    fn score_item(&self, ctx: &StableItemBuildContext<'_>, candidate: usize, _: f32) -> mod_api_stable::StableDraftDecision {
+        if ctx.item_key(candidate).is_some_and(|key| !crate::mlbb::active_key(key) || !crate::jungle_mode::current().allows(key)) {
+            mod_api_stable::StableDraftDecision::Replace(-1_000_000.0)
+        } else {
+            mod_api_stable::StableDraftDecision::Pass
+        }
+    }
+
     fn id(&self) -> String {
         "mlbb_items.configured_builds".to_string()
     }
@@ -25,54 +29,8 @@ impl StableItemBuildHook for ConfiguredBuilds {
         100
     }
 
-    fn score_item(
-        &self,
-        ctx: &StableItemBuildContext<'_>,
-        candidate: usize,
-        base_score: f32,
-    ) -> StableDraftDecision {
-        let _probe = crate::perf::Probe::start(crate::perf::Section::ScoreItem);
-        let Some(key) = ctx.item_key(candidate) else {
-            return StableDraftDecision::Pass;
-        };
-        // Hiding a catalog card does not remove the engine's learned score.
-        // Stock/retired entries must lose even when base_score is positive.
-        if !crate::mlbb::active_key(key) || !crate::jungle_mode::current().allows(key) {
-            return StableDraftDecision::Replace(-1_000_000.0);
-        }
-        // Nudge by the item's balance patches, so how often it is built follows
-        // its nerfs and buffs, and by how this champion has done with it.
-        let lean = crate::patches::leaning(key) * crate::patches::LEAN_SCORE
-            + win_rates::lean(lineup_table(ctx).as_deref(), ctx.champion_key(), key)
-                * win_rates::LEAN_SCORE;
-        // Items the engine already wants keep its ranking, plus the patch lean.
-        if base_score > 0.0 {
-            return if lean == 0.0 {
-                StableDraftDecision::Pass
-            } else {
-                StableDraftDecision::Add(lean)
-            };
-        }
-        // Boots reach a build only through Smart Builds' boots rule, never the
-        // ranking.
-        if !crate::strategy_ui::is_mod_final_item(key) || smart_builds::is_boots(key) {
-            return StableDraftDecision::Pass;
-        }
-        // Only push items the champion could keep under the Smart Builds rules,
-        // so mages are not pushed into Death's Dance.
-        let fit = champion_fit(ctx);
-        if smart_builds::Budget::empty(fit).rejects(key).is_some() {
-            return StableDraftDecision::Pass;
-        }
-        if fit.is_preferred_aid_item(key) {
-            return StableDraftDecision::Add(ALLY_AID_ITEM_SCORE_BONUS + lean);
-        }
-        if fit.is_preferred_support_item(key) {
-            return StableDraftDecision::Add(SUPPORT_ITEM_SCORE_BONUS + lean);
-        }
-        StableDraftDecision::Add(MOD_ITEM_SCORE_BONUS + lean)
-    }
-
+    // Game 0.8.0 never calls `score_item`, so every slot's pick is made here
+    // ([`repick_build`]).
     fn decide_build(&self, ctx: &StableItemBuildContext<'_>) -> Vec<usize> {
         let _probe = crate::perf::Probe::start(crate::perf::Section::StableBuildHook);
         let base = ctx.base_build();
@@ -92,6 +50,7 @@ impl StableItemBuildHook for ConfiguredBuilds {
             reserved: Vec::new(),
         });
         let mut build = merged.items;
+        repick_build(ctx, &mut build, &merged.pinned);
         // The player's athlete's build when `own_team_only` makes it differ
         // from `build`.
         let mut own = None;
@@ -140,7 +99,7 @@ impl ConfiguredBuilds {
             &config,
             ctx.champion_key(),
             role,
-            |key| ctx.item_index(key),
+            |key| crate::mlbb::active_key(key).then(|| ctx.item_index(key)).flatten(),
             ctx.base_build(),
         )
     }
@@ -152,6 +111,182 @@ fn is_selectable_final(ctx: &StableItemBuildContext<'_>, index: usize) -> bool {
     ctx.item_key(index).is_some_and(|key| {
         crate::mlbb::is_final_key(key) && crate::jungle_mode::current().allows(key)
     })
+}
+
+// Game 0.8.0 never calls `score_item` (measured 12-09: 400 builds, 0 calls),
+// so the engine's builds are its own narrow picks, the six classic
+// radiants over and over and often one twice. The mod picks instead: every
+// slot that is not the player's pin is chosen by [`ranked_pick`], in order, and
+// the engine's item only stands when nothing can be picked. The Smart Builds
+// pass after this still applies every rule.
+fn repick_build(ctx: &StableItemBuildContext<'_>, build: &mut Vec<usize>, pinned: &[bool]) {
+    let is_pinned = |slot: usize| pinned.get(slot).copied().unwrap_or(false);
+    let engine = build.clone();
+    while build.len() < build_config::game_slots() {
+        build.push(usize::MAX);
+    }
+    // Cleared first, so no pick is ruled out by the engine item it replaces.
+    for slot in 0..build.len() {
+        if !is_pinned(slot) {
+            build[slot] = usize::MAX;
+        }
+    }
+    for slot in 0..build.len() {
+        if is_pinned(slot) {
+            continue;
+        }
+        build[slot] = ranked_pick(ctx, &build[..])
+            .or_else(|| {
+                engine
+                    .get(slot)
+                    .and_then(|&index| buyable_engine_item(ctx, index))
+                    .filter(|index| !build.contains(index))
+            })
+            .unwrap_or(usize::MAX);
+    }
+    // A slot nothing could fill goes, rather than leave one the engine stalls
+    // on (it buys strictly in order); pins keep their places only if nothing
+    // ahead of them goes.
+    let mut slot = 0;
+    build.retain(|&index| {
+        let keep = index != usize::MAX || is_pinned(slot);
+        slot += 1;
+        keep
+    });
+    crate::match_builds::log("build.repick", || {
+        let keys = |build: &[usize]| {
+            build
+                .iter()
+                .map(|&index| ctx.item_key(index).unwrap_or("?"))
+                .collect::<Vec<_>>()
+        };
+        format!(
+            "{}: {:?} -> {:?}",
+            ctx.champion_key(),
+            keys(&engine),
+            keys(&build[..])
+        )
+    });
+}
+
+// An engine fallback must itself be legal MLBB equipment in the active mode.
+fn buyable_engine_item(ctx: &StableItemBuildContext<'_>, index: usize) -> Option<usize> {
+    is_selectable_final(ctx, index).then_some(index)
+}
+
+// Width of the per-lineup spread added to every candidate's score: wider than
+// the patch and win-rate leans together (0.2 each at full lean), so a lineup
+// decides between items the rules rate alike, narrower than the gap the aid
+// and support preferences open.
+const PICK_SPREAD: f32 = 0.45;
+
+// The best final for the next open slot of `build` by [`slot_score`], with the
+// spread fixed by the match's lineup ([`lineup_seed`]). Only finals the champion's Smart Builds fit
+// accepts beside what `build` already holds; never boots (rule 7 places
+// those), never an item no athlete can buy.
+fn ranked_pick(ctx: &StableItemBuildContext<'_>, build: &[usize]) -> Option<usize> {
+    let count = ctx.item_count();
+    if count == 0 {
+        return None;
+    }
+    let fit = champion_fit(ctx);
+    let mut budget = smart_builds::Budget::empty(fit);
+    for &index in build {
+        if let Some(key) = ctx.item_key(index) {
+            budget.take(key);
+        }
+    }
+    let table = lineup_table(ctx);
+    let seed = lineup_seed(ctx);
+    let keys = ctx.item_keys();
+    let replaced = crate::tactics::driver::game_items_replaced();
+    let mut best: Option<(usize, f32)> = None;
+    for index in 0..count {
+        if build.contains(&index) || !is_selectable_final(ctx, index) {
+            continue;
+        }
+        let Some(key) = ctx.item_key(index) else {
+            continue;
+        };
+        if !crate::strategy_ui::is_mod_final_item(key)
+            || smart_builds::is_boots(key)
+            || crate::tactics::driver::is_removed_game_item(key)
+            || !budget.suits_champion(key)
+            || budget.rejects(key).is_some()
+        {
+            continue;
+        }
+        // A classic key listed twice is bought through the mod's entry, the
+        // last of the two, only.
+        if replaced && keys.get(index + 1..).is_some_and(|rest| rest.contains(&key)) {
+            continue;
+        }
+        let score = slot_score(fit, ctx.champion_key(), key, table.as_deref(), seed);
+        if !score.is_finite() {
+            continue;
+        }
+        if !matches!(best, Some((_, top)) if top >= score) {
+            best = Some((index, score));
+        }
+    }
+    best.map(|(index, _)| index)
+}
+
+// How much a final is wanted in one build slot, the same for all six: the aid
+// and support preferences, then the patch and win-rate leans, plus the spread
+// `seed` fixes. The first four slots are scored here by [`ranked_pick`], the
+// 5th and 6th by the buy detour (`tactics::ranked_extra_pick`).
+pub(crate) fn slot_score(
+    fit: smart_builds::Fit,
+    champion: &str,
+    key: &str,
+    table: Option<&win_rates::Table>,
+    seed: u64,
+) -> f32 {
+    let preference = if fit.is_preferred_aid_item(key) {
+        ALLY_AID_ITEM_SCORE_BONUS
+    } else if fit.is_preferred_support_item(key) {
+        SUPPORT_ITEM_SCORE_BONUS
+    } else {
+        MOD_ITEM_SCORE_BONUS
+    };
+    let lean = crate::patches::leaning(key) * crate::patches::LEAN_SCORE
+        + win_rates::lean(table, champion, key) * win_rates::LEAN_SCORE;
+    preference + lean + pick_spread(seed, key)
+}
+
+// FNV-1a, spelled out rather than std's hasher so every build of the mod, and
+// every player in a multiplayer room, spreads a lineup the same way.
+pub(crate) fn fnv(hash: u64, bytes: &[u8]) -> u64 {
+    bytes.iter().fold(hash, |hash, &byte| {
+        (hash ^ byte as u64).wrapping_mul(0x0000_0100_0000_01b3)
+    })
+}
+
+pub(crate) const FNV_START: u64 = 0xcbf2_9ce4_8422_2325;
+
+// What fixes one player's spread: their side, lane and champion, and both
+// lineups. The same match decided twice (server pre-sim, then the live replay)
+// gets the same builds; another lineup reshuffles them.
+fn lineup_seed(ctx: &StableItemBuildContext<'_>) -> u64 {
+    let mut hash = fnv(FNV_START, &(ctx.team() as u64).to_le_bytes());
+    let lane = ctx.lane().map_or(u64::MAX, |lane| lane.code() as u64);
+    hash = fnv(hash, &lane.to_le_bytes());
+    hash = fnv(hash, ctx.champion_key().as_bytes());
+    for champion in ctx.ally_champions() {
+        hash = fnv(fnv(hash, b"a"), champion.as_bytes());
+    }
+    for champion in ctx.enemy_champions() {
+        hash = fnv(fnv(hash, b"e"), champion.as_bytes());
+    }
+    hash
+}
+
+// A score in `[0, PICK_SPREAD)` for `key` under `seed`.
+fn pick_spread(seed: u64, key: &str) -> f32 {
+    let hash = fnv(seed, key.as_bytes());
+    // The top 24 bits, which FNV mixes best, as a fraction.
+    ((hash >> 40) as f32 / (1u64 << 24) as f32) * PICK_SPREAD
 }
 
 fn champion_role(ctx: &StableItemBuildContext<'_>) -> build_config::Role {
@@ -182,12 +317,13 @@ fn remember_pinned_build(
     build_config::load_cached();
     let mut row = build_config::pin_row(ctx.champion_key(), champion_role(ctx));
     row.resize(build_config::picker_slots(), None);
-    let merged = build_config::merge_pin_row(&row, |key| ctx.item_index(key), ctx.base_build());
+    let merged = build_config::merge_pin_row(&row, |key| crate::mlbb::active_key(key).then(|| ctx.item_index(key)).flatten(), ctx.base_build());
     if !merged.pinned.contains(&true) && merged.reserved.is_empty() && build_config::gear_for(ctx.champion_key(),champion_role(ctx))==Default::default() && !crate::role_gear::wants_roam_boots(champion_role(ctx),build_config::gear_for(ctx.champion_key(),champion_role(ctx))) {
         return None;
     }
     let later_open = build_config::later_slot_open(&row);
     let mut pinned = merged.items;
+    repick_build(ctx, &mut pinned, &merged.pinned);
     enforce_smart_build(ctx, &mut pinned, &merged.pinned, &merged.reserved, later_open, build_config::gear_for(ctx.champion_key(),champion_role(ctx)));
     let keys = |build: &[usize]| {
         build
@@ -295,7 +431,7 @@ mod tests {
         let ctx = unsafe { StableItemBuildContext::from_raw(&raw).unwrap() };
         for candidate in 0..names.len() {
             assert!(matches!(ConfiguredBuilds.score_item(&ctx, candidate, 1000.0),
-                StableDraftDecision::Replace(score) if score < 0.0));
+                mod_api_stable::StableDraftDecision::Replace(score) if score < 0.0));
         }
     }
 

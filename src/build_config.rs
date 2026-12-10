@@ -170,8 +170,10 @@ pub(crate) fn career_started() {
 // reads one on every worker. Both default to on.
 static SMART_BOOTS: AtomicBool = AtomicBool::new(true);
 static OWN_TEAM_ONLY: AtomicBool = AtomicBool::new(true);
-// The loaded save's toggles have been read.
+// The loaded save's toggles have been read, and under which of the host's
+// connection generations (`item_stats::save_generation`).
 static SETTINGS_LOADED: AtomicBool = AtomicBool::new(false);
+static SETTINGS_GENERATION: AtomicU64 = AtomicU64::new(0);
 // A toggle has changed since the save was last written to.
 static SETTINGS_DIRTY: AtomicBool = AtomicBool::new(false);
 
@@ -519,6 +521,8 @@ pub fn champion_roster_index(champion: &str) -> Option<usize> {
     CHAMPION_ROSTER.lock().ok()?.ids.iter().position(|key| key == champion)
 }
 
+// Size of the recorded roster, for a per-frame caller that only needs to
+// know whether it grew and should not copy it to find out.
 pub fn champion_roster_len() -> usize {
     CHAMPION_ROSTER.lock().map(|roster| roster.ids.len()).unwrap_or(0)
 }
@@ -1117,12 +1121,23 @@ pub fn sync_settings(ctx: &mut mod_api_stable::StableClient<'_>) {
         }
         return;
     }
+    // The save's namespace reads empty on some frames while it is still
+    // loading, and must not be written then. `item_stats` waits that out (and,
+    // on ABI 12+, asks the host), and its word is taken here for reads and
+    // writes alike.
+    if !crate::item_stats::save_ready(ctx) {
+        return;
+    }
+    // A new generation (a save switch or a reconnect that never passed the
+    // menu): this save's toggles are read afresh, and a click meant for the
+    // last one is dropped.
+    let generation = crate::item_stats::save_generation();
+    if SETTINGS_LOADED.load(Ordering::Relaxed) && SETTINGS_GENERATION.load(Ordering::Relaxed) != generation {
+        SETTINGS_LOADED.store(false, Ordering::Relaxed);
+        SETTINGS_DIRTY.store(false, Ordering::Relaxed);
+    }
     if !SETTINGS_LOADED.load(Ordering::Relaxed) {
-        // The save's namespace reads empty on some frames while it is still
-        // loading. `item_stats` waits that out, and its word is taken here.
-        if !crate::item_stats::loaded() {
-            return;
-        }
+        SETTINGS_GENERATION.store(generation, Ordering::Relaxed);
         let saved = |key: &str| {
             ctx.save_get_string(key)
                 .and_then(|text| text.trim().parse::<bool>().ok())

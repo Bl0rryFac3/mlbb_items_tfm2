@@ -3,14 +3,6 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
-// Records the item network the host's item-build detour was handed, for the 5th
-// and 6th item (`super::network_pick`). It is only known once the game first
-// asks for a build, and `network_pick` proves it before every use
-// (`super::network_ready`).
-pub fn record_item_net(agent: usize) {
-    super::NETWORK_AGENT.store(agent as u64, Ordering::Relaxed);
-}
-
 // Kill switch for this half, which does what the stable API cannot:
 // `own_team_only` (it needs the athlete pointer) and the 5th and 6th slots.
 // `hook.rs` installs independently either way.
@@ -44,6 +36,25 @@ fn inert() -> bool {
 // (`patches::base`).
 pub(crate) fn can_lift() -> bool {
     !inert()
+}
+
+// Whether the mod's own copies stand in for the game's items, the game's being
+// taken out of every catalog (`vanilla_removal`). The balance patches then
+// reach those copies as the mod's items and leave the game's settings alone.
+pub(crate) fn game_items_replaced() -> bool {
+    !inert() && super::vanilla_removal::installed()
+}
+
+// Whether a build naming `key` names an item `vanilla_removal` takes out of
+// every catalog: one of the game's data items. The classic keys stay, the
+// mod's copies holding them.
+pub(crate) fn is_removed_game_item(key: &str) -> bool {
+    game_items_replaced() && super::vanilla_removal::is_data_item(key)
+}
+
+/// Includes classic equipment and the additional data items shipped with 0.8.
+pub(crate) fn stock_equipment_key(key: &str) -> bool {
+    super::vanilla_removal::is_data_item(key)
 }
 
 // Was `ModServerExtension::on_server_start`.
@@ -99,25 +110,4 @@ pub(crate) fn lift_server_mod_items(
     }
     let state = unsafe { (*raw).state } as usize;
     unsafe { super::lift_server_mod_items(state, keys) }
-}
-
-// Hands over the game's item catalog, which the mod-item registry is built
-// from, from `hook::detour` (the only route to it in a stable-ABI mod). Every
-// call after the first that sticks is ignored.
-pub fn record_item_catalog(catalog: Vec<(String, Vec<String>)>) {
-    if RETIRED {
-        return;
-    }
-    super::record_item_catalog(catalog);
-}
-
-// Whether a catalog is already recorded, so `hook::detour` can skip building
-// the argument (two `String`s per item).
-pub fn item_catalog_recorded() -> bool {
-    // While retired, claim the catalog is in hand, so `hook::detour` does not
-    // rebuild the argument on every call.
-    if RETIRED {
-        return true;
-    }
-    super::item_catalog_recorded()
 }

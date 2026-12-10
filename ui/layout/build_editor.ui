@@ -270,7 +270,7 @@ build_editor:empty {
             fit_width: true;
           }
 
-          text: "Smart Builds (Boots)";
+          text: "Boots";
         }
 
         #off:color_selectable {
@@ -292,7 +292,7 @@ build_editor:empty {
             fit_width: true;
           }
 
-          text: "Smart Builds (No Boots)";
+          text: "No Boots";
         }
       }
 

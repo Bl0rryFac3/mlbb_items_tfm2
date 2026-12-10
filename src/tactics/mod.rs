@@ -21,6 +21,7 @@ use std::sync::Mutex;
 
 pub mod driver;
 pub(crate) mod heal_shield;
+mod vanilla_removal;
 
 const TRACE_FILES: bool = false;
 
@@ -297,152 +298,13 @@ fn mod_dir() -> Option<PathBuf> {
 }
 
 // ===========================================================================
-//  Mod item registry (filled once, from the catalog the item-build detour is handed)
-// ===========================================================================
-static MOD_REGISTRY: Mutex<Vec<String>> = Mutex::new(Vec::new()); // idx i -> key (game ID = 30+i)
-static MOD_FINALS: Mutex<Vec<u64>> = Mutex::new(Vec::new()); // mod item IDs whose next_tier is empty
-static MODITEMS_DONE: AtomicBool = AtomicBool::new(false);
-
-// The game's 30 item keys in id order (0..29); ids from 30 on are
-// `MOD_REGISTRY`'s.
-const VANILLA_KEYS: [&str; 30] = [
-    "iron_blade",
-    "soldiers_longsword",
-    "ruinous_blade",
-    "conquerors_greatsword",
-    "warlords_final_judgement",
-    "dagger",
-    "wind_dagger",
-    "twin_stormblade",
-    "thunderclaw",
-    "storm_sovereign",
-    "steel_armor",
-    "gatekeepers_armor",
-    "black_knights_heavy_plate",
-    "eternal_iron_plate",
-    "impregnable_fortress",
-    "mystic_cloak",
-    "night_hood",
-    "dusk_raven",
-    "souls_edge",
-    "veil_of_annihilation",
-    "arcane_crystal",
-    "spirit_crystal",
-    "staff_of_rapture",
-    "angels_fang",
-    "prophet_of_the_abyss",
-    "vital_orb",
-    "hardened_heart",
-    "ring_of_reincarnation",
-    "hourglass_of_eternity",
-    "giants_horn_shard",
-];
-
-// Whether the mod-item registry is built, so the hook can skip assembling the
-// catalog argument (two allocations per item, for every team of every match).
-pub(crate) fn item_catalog_recorded() -> bool {
-    MODITEMS_DONE.load(Ordering::Relaxed)
-}
-
-// Fills `MOD_REGISTRY`/`MOD_FINALS` from the catalog the item-build detour is
-// handed, `(key, next_tier)` per entry. Ids are `0..30` vanilla and `30 + i`
-// for `MOD_REGISTRY[i]`, used only inside this module (injection resolves keys
-// by name), so catalog order is fine.
-fn record_item_catalog(catalog: Vec<(String, Vec<String>)>) {
-    if !catalog.iter().any(|(key, _)| crate::mlbb::active_key(key)) {
-        return; // A fresh career's stock-only pool must not freeze the registry.
-    }
-    if catalog.is_empty() || MODITEMS_DONE.swap(true, Ordering::Relaxed) {
-        return;
-    }
-
-    // Pass 1: every key something upgrades into, vanilla included, since a mod
-    // item can be a vanilla component's upgrade.
-    let built_into: std::collections::HashSet<&str> = catalog
-        .iter()
-        .flat_map(|(_, next)| next.iter().map(String::as_str))
-        .collect();
-
-    let is_vanilla = |k: &str| k == "ironsword" || VANILLA_KEYS.contains(&k);
-
-    let mut registry: Vec<String> = Vec::new();
-    let mut finals: Vec<u64> = Vec::new();
-    for (key, next_tier) in catalog.iter() {
-        if is_vanilla(key) {
-            continue;
-        }
-        let id = 30 + registry.len() as u64;
-        // Pass 2: a final has no next tier and something builds into it, which
-        // rules out lone components. Upgraded boots pass too, but Smart Builds
-        // places those.
-        if crate::mlbb::is_final_key(key)
-            && next_tier.is_empty()
-            && built_into.contains(key.as_str())
-            && !crate::smart_builds::is_boots(key)
-        {
-            finals.push(id);
-        }
-        registry.push(key.clone());
-    }
-
-    *MOD_REGISTRY.lock().unwrap_or_else(|e| e.into_inner()) = registry;
-    *MOD_FINALS.lock().unwrap_or_else(|e| e.into_inner()) = finals;
-    // `auto_cands` memoizes on first call, so drop any list built before the
-    // registry.
-    *AUTO_CANDS.lock().unwrap_or_else(|e| e.into_inner()) = None;
-}
-
-// The registry as recorded, `MOD_REGISTRY`'s keys and `MOD_FINALS`, for
-// `crate::multiplayer` to send a guest; `None` until recorded.
-pub(crate) fn item_registry() -> Option<(Vec<String>, Vec<u64>)> {
-    if !MODITEMS_DONE.load(Ordering::Relaxed) {
-        return None;
-    }
-    let registry = MOD_REGISTRY
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .clone();
-    let finals = MOD_FINALS.lock().unwrap_or_else(|e| e.into_inner()).clone();
-    (!registry.is_empty()).then_some((registry, finals))
-}
-
-// The host's registry, where this game has recorded none: a guest runs no
-// item-build detour to record one from, and the automatic 5th and 6th items
-// are drawn from this list ([`auto_cands`]), so it has to be the host's.
-pub(crate) fn adopt_item_registry(registry: Vec<String>, finals: Vec<u64>) {
-    if registry.is_empty() || MODITEMS_DONE.swap(true, Ordering::Relaxed) {
-        return;
-    }
-    *MOD_REGISTRY.lock().unwrap_or_else(|e| e.into_inner()) = registry;
-    *MOD_FINALS.lock().unwrap_or_else(|e| e.into_inner()) = finals;
-    *AUTO_CANDS.lock().unwrap_or_else(|e| e.into_inner()) = None;
-}
-
-// Every mod final item as (game id, key).
-fn mod_final_opts_all() -> Vec<(u64, String)> {
-    let finals = MOD_FINALS.lock().unwrap_or_else(|e| e.into_inner());
-    let reg = MOD_REGISTRY.lock().unwrap_or_else(|e| e.into_inner());
-    finals
-        .iter()
-        .filter_map(|&id| {
-            let i = (id as usize).checked_sub(30)?;
-            reg.get(i).map(|k| (id, k.clone()))
-        })
-        .collect()
-}
-
-// Vanilla category (1-6) -> its final's game id, as the game's c6 jump table
-// maps them (cat1 = AD .. cat6 = HP).
-const VANILLA_FINAL: [u64; 6] = [4, 24, 9, 14, 19, 29];
-
-// ===========================================================================
 //  Live match build injection
 // ===========================================================================
 
 const TRAMPOLINE_DEBUG_PASSTHROUGH: bool = false; // diagnostic: the stub only runs the original instructions
 
 static PLAYER_TEAM_ID: AtomicU64 = AtomicU64::new(u64::MAX); // u64::MAX = not captured
-const O_ATHLETE_ID: usize = 0x810; // 0.7.0-beta2 (0.7.0-beta, 0.6.3: 0x7f0)
+const O_ATHLETE_ID: usize = 0x930; // 0.8.0 (0.8.0-beta: 0x870, 0.7.0-beta2..0.7.4: 0x810, 0.6.3: 0x7f0)
 
 // The athlete fields this module reads, named so a layout migration finds every
 // reader. Re-derived each update off the spawn function (`SPAWN_RVA`) and the
@@ -454,11 +316,15 @@ const O_ATHLETE_ID: usize = 0x810; // 0.7.0-beta2 (0.7.0-beta, 0.6.3: 0x7f0)
 // there is no stride. 0.7.0-beta2 grew the athlete by 0x20 below the champion
 // String, as mainline 0.6.5 did, so every field here moved by exactly that
 // (pairdiff of spawn, buy_item, the resolver and the roster walk, plus both
-// spawn callers' copy size).
+// spawn callers' copy size). 0.8.0-beta grew it by 0x60 between the build `Vec`
+// and the id: the id, team, gold, position and copy size moved by that, the
+// champion String, the items and the build did not (pairdiff of spawn, the
+// resolver, both spawn callers and the roster walk). 0.8.0 grew it by another
+// 0xc0 in the same place (the same fields, the same pairdiffs).
 const O_ATHLETE_CHAMP_PTR: usize = 0x300; // 0.7.0-beta2 (0.7.0-beta, 0.6.3: 0x2e0)
 const O_ATHLETE_CHAMP_LEN: usize = 0x308; // 0.7.0-beta2 (0.7.0-beta, 0.6.3: 0x2e8)
-const O_ATHLETE_TEAM: usize = 0x820; // 0.7.0-beta2 (0.7.0-beta, 0.6.3: 0x800)
-const O_ATHLETE_POS: usize = 0x8b0; // dword. 0.7.0-beta2 (0.7.0-beta, 0.6.3: 0x890)
+const O_ATHLETE_TEAM: usize = 0x940; // 0.8.0 (0.8.0-beta: 0x880, 0.7.0-beta2..0.7.4: 0x820, 0.6.3: 0x800)
+const O_ATHLETE_POS: usize = 0x9d0; // dword. 0.8.0 (0.8.0-beta: 0x910, 0.7.0-beta2..0.7.4: 0x8b0, 0.6.3: 0x890)
 // The owned-item count, the build `Vec` (`{cap, ptr, len}`), the size of the
 // athlete the spawn callers copy, and the `Game` fields the spawn detour reads.
 const O_ATHLETE_ITEMS_LEN: usize = 0x338; // 0.7.0-beta2 (0.7.0-beta, 0.6.3: 0x318)
@@ -468,11 +334,11 @@ const O_ATHLETE_ITEMS_PTR: usize = O_ATHLETE_ITEMS_LEN - 8;
 const O_ATHLETE_BUILD_CAP: usize = 0x370; // 0.7.0-beta2 (0.7.0-beta, 0.6.3: 0x350)
 const O_ATHLETE_BUILD_PTR: usize = 0x378; // 0.7.0-beta2 (0.7.0-beta, 0.6.3: 0x358)
 const O_ATHLETE_BUILD_LEN: usize = 0x380; // 0.7.0-beta2 (0.7.0-beta, 0.6.3: 0x360)
-const ATHLETE_COPY_SIZE: usize = 0x8b8; // 0.7.0-beta2 (0.7.0-beta, 0.6.3: 0x898)
-const O_GAME_PROVIDER: usize = 0x1b40; // 0.7.1 through 0.7.4 (0.6.3..0.7.0: 0x1ba0, 0.6.2: 0x1dc0)
+const ATHLETE_COPY_SIZE: usize = 0x9d8; // 0.8.0 (0.8.0-beta: 0x918, 0.7.0-beta2..0.7.4: 0x8b8, 0.6.3: 0x898)
+const O_GAME_PROVIDER: usize = 0x1b40; // 0.7.1..0.8.0 (0.6.3..0.7.0: 0x1ba0, 0.6.2: 0x1dc0)
 // The catalog `Vec` (`{cap, ptr, len}`, 16-byte entries) the buy context's +0x30
 // points at. The tick driver builds that context on its stack and stores `lea
-// rcx,[Game+0x1d38]` at +0x30 (0.7.4: 0x199bb30 +0x113b), and
+// rcx,[Game+0x1d38]` at +0x30 (0.8.0: 0x15af8d0 +0xc67; 0.8.0-beta: 0x1feba80 +0xc67; 0.7.4: 0x199bb30 +0x113b; 0.7.3: 0x16349a0; 0.7.2: 0x145aa60; 0.7.1: 0x1474070), and
 // the catalog builder takes the same `lea rdx,[rdi+0x1d38]` at +0x287. To
 // re-derive, follow the `[Game+0x1b58]` vtable's +0x20 call (run_tick) back to
 // its `lea r9,[rbp+ctx]` and read what lands at ctx+0x30.
@@ -480,8 +346,8 @@ const O_GAME_PROVIDER: usize = 0x1b40; // 0.7.1 through 0.7.4 (0.6.3..0.7.0: 0x1
 // 0.7.1 had pinned 0x1e90/0x1e98 instead, the hash table at +0x1e88 of the
 // object `[Game+0x1b50]` returns (spawn's `lea rcx,[r14+..]`), so these read its
 // bucket mask and growth-left and spawn's catalog scan was skipped.
-const O_GAME_CATALOG_PTR: usize = 0x1d40; // 0.7.1 through 0.7.4 (0.7.1 shipped 0x1e90 by mistake; 0.6.3..0.7.0: 0x1da0, 0.6.2: 0x1fd0)
-const O_GAME_CATALOG_LEN: usize = 0x1d48; // 0.7.1 through 0.7.4 (0.7.1 shipped 0x1e98 by mistake; 0.6.3..0.7.0: 0x1da8, 0.6.2: 0x1fd8)
+const O_GAME_CATALOG_PTR: usize = 0x1d40; // 0.7.1..0.8.0 (0.7.1 shipped 0x1e90 by mistake; 0.6.3..0.7.0: 0x1da0, 0.6.2: 0x1fd0)
+const O_GAME_CATALOG_LEN: usize = 0x1d48; // 0.7.1..0.8.0 (0.7.1 shipped 0x1e98 by mistake; 0.6.3..0.7.0: 0x1da8, 0.6.2: 0x1fd8)
 static MY_ATHLETES: AtomicPtr<std::collections::HashSet<u64>> =
     AtomicPtr::new(core::ptr::null_mut());
 static MY_ATH_PREV: AtomicPtr<std::collections::HashSet<u64>> =
@@ -573,7 +439,7 @@ pub(crate) fn my_athletes() -> Vec<u64> {
 // `__rust_realloc` (rcx = ptr, rdx = old, r8 = align, r9 = new) -> rax. When no
 // signature pairs, find it by its body: `mov rdi,r9 / mov rsi,rcx / cmp
 // r8,0x11` is unique in .text and tail-jumps to HeapReAlloc.
-const RVA_REALLOC: usize = 0x3656bc0; // TFM2 0.7.4.
+const RVA_REALLOC: usize = 0x3d2a4a0; // 0.8.0 (0.8.0-beta: 0x3b97510, 0.7.4: 0x3656bc0); exe2exe strict unique, 174 bytes
 type ReallocFn = unsafe extern "win64" fn(usize, usize, usize, usize) -> usize;
 // The first 12 bytes of `RVA_REALLOC`, checked before every call, so a stale
 // address declines (the build keeps the game's four) instead of crashing as it
@@ -666,11 +532,11 @@ unsafe fn catalog_name_in(data: usize, len: u64, idx: u64) -> Option<String> {
 // 0.7.0-beta, twice since 0.7.0-beta2) with rdx = the seed it saved at entry
 // (`mov r12,r8`, `mov rdi,r8` since 0.7.0-beta2), and its chkstk frame size is a
 // fingerprint (`tools/rederive.py frames`).
-const CL_LAUNCHER_RVA: usize = 0x19a3370; // TFM2 0.7.4.
+const CL_LAUNCHER_RVA: usize = 0x15b71b0; // 0.8.0 (0.8.0-beta: 0x1ff3220, 0.7.4: 0x19a3370); the seedctor's two-site caller (+0x1ad/+0x282), 3411 bytes (0.8.0-beta: 3408, +0x1aa/+0x27f)
 const CL_LAUNCHER_PROLOGUE: [u8; 17] = [
-    0x55, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x56, 0x57, 0x53, 0xb8, 0x28, 0xc7, 0x01,
+    0x55, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x56, 0x57, 0x53, 0xb8, 0x58, 0xc8, 0x01,
     0x00,
-]; // 8 pushes and mov eax,0x1c728. Only the pushes go in the trampoline.
+]; // 0.8.0: 8 push + mov eax,0x1c858, the frame size, which moves most updates (0.8.0-beta: 0x1c838, 0.7.2..0.7.4: 0x1c728, 0.7.0-beta2..0.7.1: 0x16ee8)
 static CLAUNCH_INSTALLED: AtomicU64 = AtomicU64::new(0);
 // Whether the current match is a comp test, where the user builds both sides:
 // there is no "my team", so the team gate is bypassed.
@@ -764,8 +630,8 @@ fn install_launcher_hook() {
 // rdx = seed) is the rendered sim, recorded as `RENDER_PROVIDER`. The seed
 // field itself is the RNG's running state, so providers are compared by address
 // instead.
-const SEEDCTOR_RVA: usize = 0x19b2bf0; // TFM2 0.7.4.
-const O_PROVIDER_SEED: usize = 0x142f8; // 0.7.2 (0.6.3..0.7.1: 0xec88, 0.6.2: 0xec90): `mov [rsi+0x142f8],rax` at seedctor +0x726
+const SEEDCTOR_RVA: usize = 0x1ba93a0; // 0.8.0 (0.8.0-beta: 0x1b3ab90, 0.7.4: 0x19b2bf0); exe2exe strict at 160 bytes, 2361 bytes (0.8.0-beta: 2343); holds the seed store after `mov qword [rsi+0x70],-1 / mov qword [rsi],0 / mov qword [rsi+0x10],0` (a unique run), and the launcher calls it twice
+const O_PROVIDER_SEED: usize = 0x143e0; // 0.8.0 (0.8.0-beta: 0x143c8, 0.7.2..0.7.4: 0x142f8, 0.6.3..0.7.1: 0xec88): `mov [rsi+0x143e0],rax` at seedctor +0x726
 const SEEDCTOR_PROLOGUE: [u8; 12] = [
     0x55, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x56, 0x57, 0x53,
 ]; // 8 push; the chkstk call after them stays in place
@@ -815,7 +681,7 @@ fn install_seed_ctor_hook() {
 // To re-derive it, look for the athlete gold store `mov [rdx+<gold>],rax` at
 // +0x41 (8-push prologue, two direct callers that memcpy `ATHLETE_COPY_SIZE`
 // bytes into rdx), or for its Game-field reads (0x1ba0..0x1bb8 in 0.6.3).
-const SPAWN_RVA: usize = 0x19a6540; // TFM2 0.7.4.
+const SPAWN_RVA: usize = 0x15ba450; // 0.8.0 (0.8.0-beta: 0x1ff64b0, 0.7.4: 0x19a6540); exe2exe strict at 64 bytes, 1786 bytes both; callers 0x15b9bd0 (579 bytes) and 0x15af7c0 (199)
 const SPAWN_PROLOGUE: [u8; 12] = [
     0x55, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x56, 0x57, 0x53,
 ]; // 8 push (12B), then `sub rsp`
@@ -1358,6 +1224,7 @@ fn tactics_post_update(client: &mut StableClient<'_>, in_game: bool) {
         install_spawn_hook();
         install_route_hook();
         heal_shield::install();
+        vanilla_removal::install();
         // The player's team id, for team scoping.
         if let (true, Some(pid)) = (in_game, client.player_team_id()) {
             // `player_team_id()` reads 0 or -1 at times, 0 throughout comp
@@ -1437,23 +1304,18 @@ fn tactics_on_server_start() {
     ROSTER_TICK.store(0, Ordering::Relaxed);
     publish_my_athletes(Default::default());
     *ROSTER_SCAN.lock().unwrap_or_else(|e| e.into_inner()) = None;
-    MODITEMS_DONE.store(false, Ordering::Relaxed);
-    MOD_REGISTRY.lock().unwrap_or_else(|e| e.into_inner()).clear();
-    MOD_FINALS.lock().unwrap_or_else(|e| e.into_inner()).clear();
-    *AUTO_CANDS.lock().unwrap_or_else(|e| e.into_inner()) = None;
     *SCAN_CACHE.lock().unwrap_or_else(|e| e.into_inner()) = None;
     LIVE_SEED.store(0, Ordering::Relaxed);
     RENDER_PROVIDER.store(0, Ordering::Relaxed);
-    // Session boundary: the item network belongs to the save that was just
-    // left, and its picks were made for that save's matches.
-    NETWORK_AGENT.store(0, Ordering::Relaxed);
-    network_picks_forget();
+    // Session boundary: the 5th and 6th picks were made for the save just left.
+    extra_picks_forget();
     install_replace_4th();
     install_launcher_hook();
     install_seed_ctor_hook();
     install_spawn_hook();
     install_route_hook();
     heal_shield::install();
+    vanilla_removal::install();
 }
 
 fn tactics_before_management_tick() {
@@ -1622,15 +1484,22 @@ fn contract_team_id(json: &str) -> Option<usize> {
     rest[..end].parse().ok()
 }
 
-// The buy hook on `buy_item`: r8 = athlete, r9 = provider, [rsp_entry+0x30] =
-// Game, Game+0x30 = catalog, the index out in rdx. Since 0.6.3 it is reached
+// The buy hook on `buy_item`. Since 0.8.0-beta it returns its pick through a
+// hidden pointer in rcx ({tag, value, index}), so every argument moved one slot:
+// r9 = athlete, [rsp_entry+0x28] = provider, [rsp_entry+0x38] = the context,
+// ctx+0x30 = catalog (through 0.7.4: r8 athlete, r9 provider, ctx at +0x30,
+// the index out in rdx). Since 0.6.3 it is reached
 // through slot +0x80 of the `run_tick` vtable; not the 189-byte "anything to
 // buy" test with the same `cmp qword [r8+<build len>],0` head, which takes the
 // Game in r9.
-const RVA_BUY_ITEM: usize = 0x10c19c0; // TFM2 0.7.4.
+const RVA_BUY_ITEM: usize = 0x126ee80; // 0.8.0 (0.8.0-beta: 0x10acb50, 0.7.4: 0x10c19c0); the picker's caller at +0xe2, 377 bytes (0.8.0-beta: 398, at +0xff). Same prologue and argument slots; its first callee now reads [rdx+0x3e48] (0.8.0-beta: 0x3be0).
 const BUY_PROLOGUE: [u8; 16] = [
     0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x56, 0x57, 0x55, 0x53, 0x48, 0x83, 0xec, 0x58,
-]; // 0.7.2 through 0.7.4: push r15/r14/r13/r12/rsi/rdi/rbp/rbx; sub rsp,0x58, 16B, all the trampoline relocates (`install_replace_4th`). 0.7.1: no rbp, sub 0x50, 15B
+]; // 0.7.2..0.8.0: push r15/r14/r13/r12/rsi/rdi/rbp/rbx; sub rsp,0x58, 16B, all the trampoline relocates (`install_replace_4th`). 0.7.1: no rbp, sub 0x50, 15B
+// Where buy_item's inputs arrive (0.8.0-beta and 0.8.0; see above).
+const BUY_SAVED_ATHLETE: usize = 3; // r9 (through 0.7.4: r8, 2)
+const BUY_ENTRY_PROVIDER: usize = 0x28; // stack (through 0.7.4: r9)
+const BUY_ENTRY_CTX: usize = 0x38; // stack (through 0.7.4: 0x30)
 static BUY_PROBE_INSTALLED: AtomicU64 = AtomicU64::new(0);
 
 #[inline]
@@ -1642,53 +1511,6 @@ unsafe fn wr_u64(p: usize, v: u64) {
     std::ptr::write_unaligned(p as *mut u64, v);
 }
 
-// The item network's scorer, called directly for the 5th and 6th item
-// (`network_pick`): rcx net, rdx lineup ([rdx+lane*8] the champion, +0x28 on
-// the five enemies with 9999 for nobody, [rdx+0x50] the lane, which panics
-// above 4), r8/r9 the build slice, [rsp+0x20] a noise flag; xmm0 the score.
-//
-// Found as the scoring callee of the beam search the hook.rs target calls. A
-// sibling function trains the weights, so a score is only good when it was
-// asked for (`NETWORK_PICKS`).
-const ITEMNET_FORWARD_RVA: usize = 0x18cb070; // TFM2 0.7.4.
-// The eight pushes and `sub rsp, 0xd8`. The pushes alone open thousands of
-// functions; the frame size is what makes a stale address fail this.
-const ITEMNET_FORWARD_PROLOGUE: [u8; 19] = [
-    0x55, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x56, 0x57, 0x53, 0x48, 0x81, 0xec, 0xd8,
-    0x00, 0x00, 0x00,
-];
-type ItemNetFn = unsafe extern "C" fn(usize, usize, *const u64, u64, u8) -> f32;
-// The agent `hook::detour` was last handed, exactly as it came: the network
-// the 5th and 6th item are scored with ([`network_pick`]), which proves it
-// before every pick ([`network_ready`]).
-static NETWORK_AGENT: AtomicU64 = AtomicU64::new(0);
-// Most weights [`network_ready`] accepts. The network has 16384.
-const NETWORK_WEIGHTS_MAX: usize = 1 << 20;
-// Whether `net` can be handed to `itemnet_forward`: a readable weight array of
-// the length the network states. The function bounds-checks every index against
-// that count itself.
-unsafe fn network_ready(net: usize) -> bool {
-    if net < 0x10000 || !readable(net, 0x20) {
-        return false;
-    }
-    let weights = rd_u64(net + 0x8) as usize;
-    let count = rd_u64(net + 0x10) as usize;
-    weights >= 0x10000 && (1..=NETWORK_WEIGHTS_MAX).contains(&count) && readable(weights, count * 4)
-}
-static ITEMNET_VALID: AtomicU64 = AtomicU64::new(0); // 0 = unchecked, 1 = valid, 2 = invalid
-unsafe fn itemnet_addr_valid() -> bool {
-    match ITEMNET_VALID.load(Ordering::Relaxed) {
-        1 => return true,
-        2 => return false,
-        _ => {}
-    }
-    let fa = exe_base_addr() + ITEMNET_FORWARD_RVA;
-    let len = ITEMNET_FORWARD_PROLOGUE.len();
-    let ok = readable(fa, len)
-        && std::slice::from_raw_parts(fa as *const u8, len) == ITEMNET_FORWARD_PROLOGUE.as_slice();
-    ITEMNET_VALID.store(if ok { 1 } else { 2 }, Ordering::Relaxed);
-    ok
-}
 const SHADOW_CALL_NAMES: bool = true; // gate on the name getter shadow-calls (an AV risk)
 
 // A start offset spread deterministically by champion name (FNV-1a), so a
@@ -1705,9 +1527,10 @@ fn champ_spread(champ: &str, modulo: usize) -> usize {
     (h % modulo as u64) as usize
 }
 
-// The first free final that `matches`, from a champion-spread offset so the
-// league does not converge on one stand-in. Free means unclaimed by earlier
-// slots (`taken`) and in this match's catalog with a recipe.
+// The first free mod final that `matches`, from a champion-spread offset so the
+// league does not converge on one stand-in; never boots (the boots rule places
+// those). Free means unclaimed by earlier slots (`taken`) and in this match's
+// catalog.
 unsafe fn pick_candidate(
     ctx: usize,
     wanted: u64,
@@ -1715,14 +1538,11 @@ unsafe fn pick_candidate(
     champ: &str,
     matches: impl Fn(&str) -> bool,
 ) -> Option<u64> {
-    let candidates = auto_cands();
+    let candidates = crate::strategy_ui::mod_final_items();
     let start = champ_spread(champ, candidates.len());
     for step in 0..candidates.len() {
-        let id = candidates[(start + step) % candidates.len()];
-        let Some(key) = item_id_to_key(id) else {
-            continue;
-        };
-        if !matches(&key) {
+        let key = &candidates[(start + step) % candidates.len()];
+        if crate::smart_builds::is_boots(key) || !matches(key) {
             continue;
         }
         let Some(index) = scan_idx_cached(ctx, key.as_bytes()) else {
@@ -1735,34 +1555,10 @@ unsafe fn pick_candidate(
     None
 }
 
-// Item game id -> key (0..29 vanilla, 30+ mod items).
-fn item_id_to_key(id: u64) -> Option<String> {
-    if (id as usize) < VANILLA_KEYS.len() {
-        return Some(VANILLA_KEYS[id as usize].to_string());
-    }
-    let reg = MOD_REGISTRY.lock().unwrap_or_else(|e| e.into_inner());
-    reg.get((id as usize).checked_sub(30)?).cloned()
-}
 // Whether the buy build `Vec` is grown from the engine's four to
 // `build_config::picker_slots()`. Every grow goes through `realloc_ok`, since a
 // stale `RVA_REALLOC` crashes mid-match.
 const BUILD_EXTEND_ENABLED: bool = true;
-static AUTO_CANDS: Mutex<Option<std::sync::Arc<Vec<u64>>>> = Mutex::new(None);
-fn auto_cands() -> std::sync::Arc<Vec<u64>> {
-    {
-        let g = AUTO_CANDS.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(v) = g.as_ref() {
-            return v.clone();
-        } // Arc clone = refcount only (no data copy)
-    }
-    let mut v: Vec<u64> = Vec::new(); // automatic equipment comes from the MLBB catalog
-    for (id, _) in mod_final_opts_all() {
-        v.push(id);
-    }
-    let arc = std::sync::Arc::new(v);
-    *AUTO_CANDS.lock().unwrap_or_else(|e| e.into_inner()) = Some(arc.clone());
-    arc
-}
 
 // ---------------------------------------------------------------------------
 //  Build-slot lookups
@@ -2103,12 +1899,13 @@ struct Buyer {
     seed: u64,
 }
 
-// The automatic 5th and 6th item: the final the game's item network wants most
-// on top of the build ([`network_pick`]), held to Smart Builds, with rule 17
-// supports asked about their preferred items first. Without the network, the
-// first final the rules accept from a champion-spread start, then any final;
-// never one in `taken` or the later pins `reserved`, and no starter item when
-// `first_pinned`.
+// The automatic 5th and 6th item, scored as the first four are
+// (`item_build_hook::slot_score`, which is how `ranked_pick` fills them): the
+// best final the Smart Builds rules allow beside the whole build, including
+// rule 6 (these slots are past the first two, where an early item goes). Never
+// one in `taken` or the later pins `reserved`, and no starter item when
+// `first_pinned`. With no final allowed, any final but a jungle item off the
+// jungle or a starter behind a pinned first slot.
 unsafe fn auto_extra_pick(
     ctx: usize,
     buyer: Buyer,
@@ -2119,12 +1916,9 @@ unsafe fn auto_extra_pick(
     first_pinned: bool,
     gear:crate::role_gear::Choice,
 ) -> Option<u64> {
-    // `taken` stays the build in slot order, for the network; everything else
-    // works from the whole build, pins still to come included.
+    // Everything works from the whole build, pins still to come included.
     let spoken = [taken, reserved].concat();
-    // What the champion may hold at all, toggle or not: the engine only offers
-    // finals matching the champion's tags, and these slots are picked on its
-    // behalf (as in `item_build_hook::score_item`).
+    // What the champion may hold at all, as in `item_build_hook::ranked_pick`.
     let fit = crate::smart_builds::fit(champ, crate::build_config::role_for_champion(champ));
     let suits = crate::smart_builds::Budget::empty(fit);
     // The build-wide rules too; a pinned first slot rules out the jungle and
@@ -2135,38 +1929,16 @@ unsafe fn auto_extra_pick(
         fit
     };
     let budget = spent_budget(ctx, rule_fit, &spoken);
-    // Rule 6 too: these slots are past the first two, where an early item
-    // goes (supports are exempt).
     let allowed = |candidate: &str| {
         crate::jungle_mode::current().allows(candidate)
             && (gear.jungle!=crate::role_gear::Jungle::None || !crate::role_gear::is_jungle_key(candidate))
             && suits.rejects(candidate).is_none()
+            && budget.suits_champion(candidate)
             && budget.rejects(candidate).is_none()
             && fit.fits_slot(candidate, si)
     };
-    // Rule 17: a support that looks to the heal, shield and buff items first
-    // takes these slots from them while one is left, by the network among those
-    // alone, as a preference.
-    let aid_first = |candidate: &str| fit.is_preferred_aid_item(candidate) && allowed(candidate);
-    let preferred = if fit.prefers_aid_items() {
-        network_pick(ctx, buyer, champ, si, taken, &spoken, &aid_first)
-            .inspect(|_| picked_by("network, heal/shield/buff items first"))
-            .or_else(|| {
-                pick_candidate(ctx, u64::MAX, &spoken, champ, &aid_first)
-                    .inspect(|_| picked_by("first heal/shield/buff item the rules allow"))
-            })
-    } else {
-        None
-    };
-    preferred
-        .or_else(|| {
-            network_pick(ctx, buyer, champ, si, taken, &spoken, &allowed)
-                .inspect(|_| picked_by("network"))
-        })
-        .or_else(|| {
-            pick_candidate(ctx, u64::MAX, &spoken, champ, &allowed)
-                .inspect(|_| picked_by("first the rules allow"))
-        })
+    ranked_extra_pick(ctx, buyer, champ, si, &spoken, fit, &allowed)
+        .inspect(|_| picked_by("ranked, as the first four"))
         // Last resort: any final, but never a jungle item off the jungle or a
         // starter item behind a pinned first slot.
         .or_else(|| {
@@ -2179,67 +1951,55 @@ unsafe fn auto_extra_pick(
         })
 }
 
-// What the item network's lineup table holds for a seat nobody is in.
-const NET_NO_CHAMPION: u64 = 9999;
+// The 5th and 6th picks so far, `(seed, team, lane, slot)` -> item key. A
+// match is played more than once (in the background, then on screen) and the
+// win-rate and patch leans can move in between, so a seat keeps its first
+// answer or the watched match drifts from the recorded one.
+static EXTRA_PICKS: Mutex<Option<HashMap<(u64, u64, u64, u64), String>>> = Mutex::new(None);
 
-// The network's picks so far, `(seed, team, lane, slot)` -> item key. The
-// network keeps training and a match is played more than once (in the
-// background, then on screen), so a seat keeps its first answer or the watched
-// match drifts from the recorded one.
-static NETWORK_PICKS: Mutex<Option<HashMap<(u64, u64, u64, u64), String>>> = Mutex::new(None);
-
-// Seats [`NETWORK_PICKS`] holds before it starts over: about eight hundred
+// Seats [`EXTRA_PICKS`] holds before it starts over: about eight hundred
 // matches of ten athletes and two slots.
-const NETWORK_PICKS_MAX: usize = 16384;
+const EXTRA_PICKS_MAX: usize = 16384;
 
-fn network_pick_recall(seat: (u64, u64, u64, u64)) -> Option<String> {
-    let picks = NETWORK_PICKS.lock().unwrap_or_else(|e| e.into_inner());
+fn extra_pick_recall(seat: (u64, u64, u64, u64)) -> Option<String> {
+    let picks = EXTRA_PICKS.lock().unwrap_or_else(|e| e.into_inner());
     picks.as_ref()?.get(&seat).cloned()
 }
 
-fn network_pick_remember(seat: (u64, u64, u64, u64), item: String) {
-    let mut guard = NETWORK_PICKS.lock().unwrap_or_else(|e| e.into_inner());
+fn extra_pick_remember(seat: (u64, u64, u64, u64), item: String) {
+    let mut guard = EXTRA_PICKS.lock().unwrap_or_else(|e| e.into_inner());
     let picks = guard.get_or_insert_with(HashMap::new);
-    if picks.len() >= NETWORK_PICKS_MAX {
+    if picks.len() >= EXTRA_PICKS_MAX {
         picks.clear();
     }
     picks.entry(seat).or_insert(item);
 }
 
 // Drops every remembered pick: another save's matches reuse seeds.
-fn network_picks_forget() {
-    *NETWORK_PICKS.lock().unwrap_or_else(|e| e.into_inner()) = None;
+fn extra_picks_forget() {
+    *EXTRA_PICKS.lock().unwrap_or_else(|e| e.into_inner()) = None;
 }
 
-// The final the game's item network scores highest as this athlete's next item,
-// among those `allowed` and not in `spoken`; `None` when it cannot be asked. A
-// seat keeps its first answer ([`NETWORK_PICKS`]).
-//
-// One step of the engine's own beam search, but over Smart Builds' candidates,
-// with only this champion in the lineup (the two enemy features sit out) and no
-// boots in the build shown (the network has never seen a pair).
-unsafe fn network_pick(
+// The final scored highest for this athlete's slot `si` by
+// `item_build_hook::slot_score`, among the mod's finals that are `allowed` and
+// not in `spoken`; never boots (the boots rule places those). The spread is
+// fixed by the match seed, side, lane and champion, so a match's two runs agree
+// and the league does not converge on one item; a seat keeps its first answer
+// ([`EXTRA_PICKS`]).
+unsafe fn ranked_extra_pick(
     ctx: usize,
     buyer: Buyer,
     champ: &str,
     si: usize,
-    taken: &[u64],
     spoken: &[u64],
+    fit: crate::smart_builds::Fit,
     allowed: &dyn Fn(&str) -> bool,
 ) -> Option<u64> {
-    // Never in multiplayer: the network is the host server's and keeps
-    // training, so a guest's game could not ask it the same question.
-    if crate::multiplayer::active() {
-        return None;
-    }
-    // The network indexes a five-entry table with the lane and panics past it.
-    let lane = (safe_read_u64(buyer.athlete + O_ATHLETE_POS)? & 0xffff_ffff) as usize;
-    if lane >= 5 {
-        return None;
-    }
-    let team = safe_read_u64(buyer.athlete + O_ATHLETE_TEAM)?;
-    let seat = (buyer.seed != 0).then_some((buyer.seed, team, lane as u64, si as u64));
-    if let Some(item) = seat.and_then(network_pick_recall) {
+    let lane = safe_read_u64(buyer.athlete + O_ATHLETE_POS)
+        .map_or(u64::MAX, |pos| pos & 0xffff_ffff);
+    let team = safe_read_u64(buyer.athlete + O_ATHLETE_TEAM).unwrap_or(u64::MAX);
+    let seat = (buyer.seed != 0).then_some((buyer.seed, team, lane, si as u64));
+    if let Some(item) = seat.and_then(extra_pick_recall) {
         // Held to the rules and the build as they are now: a pin added since
         // may have taken the item, or the slot before it.
         if allowed(&item) {
@@ -2251,36 +2011,16 @@ unsafe fn network_pick(
         }
     }
 
-    let net = NETWORK_AGENT.load(Ordering::Relaxed) as usize;
-    // Once per pick, not per candidate: `network_ready` is two `VirtualQuery`
-    // calls, and a pick scores every final there is.
-    if !itemnet_addr_valid() || !network_ready(net) {
-        return None;
-    }
-    let champion = crate::build_config::champion_roster_index(champ)? as u64;
-    let mut lineup = [NET_NO_CHAMPION; 11];
-    lineup[lane] = champion;
-    lineup[10] = lane as u64;
-    let mut build: Vec<u64> = taken
-        .iter()
-        .copied()
-        .filter(|&index| !buy_is_boots(ctx, index))
-        .collect();
-    build.push(0);
-    let last = build.len() - 1;
+    use crate::hooks::item_build_hook::{fnv, slot_score, FNV_START};
+    let mut seed = fnv(FNV_START, &buyer.seed.to_le_bytes());
+    seed = fnv(seed, &team.to_le_bytes());
+    seed = fnv(seed, &lane.to_le_bytes());
+    seed = fnv(seed, champ.as_bytes());
+    let table = crate::item_stats::win_rates::current();
 
-    let forward: ItemNetFn = core::mem::transmute(exe_base_addr() + ITEMNET_FORWARD_RVA);
-    let mut scored: Vec<(f32, u64, String)> = Vec::new();
-    // From a start spread by champion, like every other walk of this list: a
-    // network with nothing to say yet scores every build the same, and would
-    // otherwise hand the whole league the first final in it.
-    let candidates = auto_cands();
-    let start = champ_spread(champ, candidates.len());
-    for step in 0..candidates.len() {
-        let Some(key) = item_id_to_key(candidates[(start + step) % candidates.len()]) else {
-            continue;
-        };
-        if !allowed(&key) {
+    let mut best: Option<(f32, u64, String)> = None;
+    for key in crate::strategy_ui::mod_final_items() {
+        if crate::smart_builds::is_boots(key) || !allowed(key) {
             continue;
         }
         let Some(index) = scan_idx_cached(ctx, key.as_bytes()) else {
@@ -2289,48 +2029,15 @@ unsafe fn network_pick(
         if spoken.contains(&index) {
             continue;
         }
-        build[last] = index;
-        let score = forward(
-            net,
-            lineup.as_ptr() as usize,
-            build.as_ptr(),
-            build.len() as u64,
-            0,
-        );
-        if score.is_finite() {
-            scored.push((score, index, key));
-        }
-    }
-    // What the save's item balance patches have made of each item, as a share
-    // of how far apart the network puts these candidates
-    // ([`crate::patches::LEAN_SPREAD`]): a nudge between items it rates alike,
-    // and nothing while it rates them all the same. Only among the candidates
-    // the rules allowed above.
-    let (low, high) = scored
-        .iter()
-        .fold((f32::INFINITY, f32::NEG_INFINITY), |(low, high), (score, _, _)| {
-            (low.min(*score), high.max(*score))
-        });
-    let spread = (high - low).max(0.0);
-    // How this champion has done with each item, likewise
-    // ([`crate::item_stats::win_rates`]); the seat memo above keeps a match's
-    // two runs on one answer.
-    let results = crate::item_stats::win_rates::current();
-    let mut best: Option<(f32, u64, String)> = None;
-    for (score, index, key) in scored {
-        let score = score
-            + crate::patches::leaning(&key) * crate::patches::LEAN_SPREAD * spread
-            + crate::item_stats::win_rates::lean(results.as_deref(), champ, &key)
-                * crate::item_stats::win_rates::LEAN_SPREAD
-                * spread;
+        let score = slot_score(fit, champ, key, table.as_deref(), seed);
         // The first of equals wins, so a tie falls the same way every time.
-        if best.as_ref().is_none_or(|(top, _, _)| score > *top) {
-            best = Some((score, index, key));
+        if score.is_finite() && best.as_ref().is_none_or(|(top, _, _)| score > *top) {
+            best = Some((score, index, key.clone()));
         }
     }
     let (_, index, key) = best?;
     if let Some(seat) = seat {
-        network_pick_remember(seat, key);
+        extra_pick_remember(seat, key);
     }
     Some(index)
 }
@@ -2565,7 +2272,7 @@ unsafe fn buy_inputs(
         read(O_ATHLETE_BUILD_CAP)?, // build cap
         ptr,
         len,
-        safe_read_u64(rsp_entry + 0x30)?, // ctx: the catalog every pick resolves in
+        safe_read_u64(rsp_entry + BUY_ENTRY_CTX)?, // ctx: the catalog every pick resolves in
         flags,
         crate::build_config::pins_generation(),
     ];
@@ -2753,16 +2460,16 @@ unsafe extern "C" fn buy_replace_ctx(saved: *mut u64, rsp_entry: usize) -> u64 {
         if saved.is_null() {
             return 0;
         }
-        let athlete = *saved.add(2) as usize; // r8
+        let athlete = *saved.add(BUY_SAVED_ATHLETE) as usize;
         if athlete < 0x10000 {
             return 0;
         }
-        // Spectate check first, from two memory reads: r9 is the provider, and
+        // Spectate check first, from three memory reads: the provider, and
         // its seed matching `LIVE_SEED` (or the provider being
         // `RENDER_PROVIDER`) marks the on-screen match. Most buy calls are
         // background sims and must exit before any syscall.
         let lseed = LIVE_SEED.load(Ordering::Relaxed);
-        let provider_now = *saved.add(3); // r9 = param_4 = provider
+        let provider_now = safe_read_u64(rsp_entry + BUY_ENTRY_PROVIDER).unwrap_or(0);
         let seed_r9 = if provider_now >= 0x10000 && provider_now < 0x0000_8000_0000_0000 {
             safe_read_u64(provider_now as usize + O_PROVIDER_SEED).unwrap_or(0)
         } else {
@@ -2853,7 +2560,7 @@ unsafe extern "C" fn buy_replace_ctx(saved: *mut u64, rsp_entry: usize) -> u64 {
             }
         }
         if crate::own_team_log::ENABLED && crate::build_config::has_pins(champ) {
-            let ctx = rd_u64(rsp_entry + 0x30) as usize;
+            let ctx = rd_u64(rsp_entry + BUY_ENTRY_CTX) as usize;
             let bptr = rd_u64(athlete + O_ATHLETE_BUILD_PTR) as usize;
             let blen = rd_u64(athlete + O_ATHLETE_BUILD_LEN);
             let build: Vec<Option<String>> = if ctx >= 0x10000
@@ -2890,7 +2597,7 @@ unsafe extern "C" fn buy_replace_ctx(saved: *mut u64, rsp_entry: usize) -> u64 {
         // ([`retier_unstarted`]); a started one is read as its radiant where
         // the build is copied out.
         let tiers_rule = crate::item_tiers::rule();
-        let tiers_ctx = rd_u64(rsp_entry + 0x30) as usize;
+        let tiers_ctx = rd_u64(rsp_entry + BUY_ENTRY_CTX) as usize;
         let tiers_put_back = tiers_rule != crate::item_tiers::Rule::AllRadiants
             || TIERS_RULED.load(Ordering::Relaxed);
         // The editor's scope toggle, read once for the four slots below and the
@@ -2922,7 +2629,7 @@ unsafe extern "C" fn buy_replace_ctx(saved: *mut u64, rsp_entry: usize) -> u64 {
         // Slot 0 is already bought by the first buy decision, which is why
         // `cap_spawn` (`SPAWN_INJECT_ENABLED`) plants it at spawn.
         if own_team_only && is_player {
-            let ctx012 = rd_u64(rsp_entry + 0x30) as usize;
+            let ctx012 = rd_u64(rsp_entry + BUY_ENTRY_CTX) as usize;
             let bptr = rd_u64(athlete + O_ATHLETE_BUILD_PTR) as usize;
             let blen = rd_u64(athlete + O_ATHLETE_BUILD_LEN);
             if ctx012 >= 0x10000
@@ -3035,7 +2742,7 @@ unsafe extern "C" fn buy_replace_ctx(saved: *mut u64, rsp_entry: usize) -> u64 {
                 && writable(athlete + O_ATHLETE_BUILD_CAP, 0x18)
                 && (!in_place || writable(ptr, live * 8));
             if ok {
-                let ctx = rd_u64(rsp_entry + 0x30) as usize;
+                let ctx = rd_u64(rsp_entry + BUY_ENTRY_CTX) as usize;
                 // The pins' team gate: with `own_team_only` off a pin applies
                 // to whoever plays the champion, on both teams; with it on,
                 // only my athletes get theirs.
@@ -3376,7 +3083,7 @@ unsafe fn patch_bytes(
 // count is in rbx (0.6.4 made it a call); re-find it by `cmp rbx,3 / jbe` ahead
 // of the `[vt+0x70]` test.
 unsafe fn patch_final_gate() -> String {
-    let sig = exe_base_addr() + 0x107c9fa; // TFM2 0.7.4.
+    let sig = exe_base_addr() + 0xf5eeba; // 0.8.0: resolver 0xf5ebf0 +0x2ca (0.8.0-beta: 0x103b4da, 0.7.4: 0x107c9fa)
     const EXPECT: [(usize, u8); 11] = [
         (0, 0x48),
         (1, 0x83),
@@ -3400,8 +3107,8 @@ unsafe fn patch_final_gate() -> String {
 // and the `[vt+0x68]` price call, and re-read the frame slots, which move
 // every update.
 unsafe fn patch_tick_finals_cap(slots: u8) -> String {
-    let sig = exe_base_addr() + 0x1a01d03; // TFM2 0.7.4.
-    // 0.7.2 schedules a load between the compare and the jump; through 0.7.1
+    let sig = exe_base_addr() + 0x1c3e091; // 0.8.0: run_tick 0x1c378e0 +0x67b1 (0.8.0-beta: 0x1bd4333, 0.7.4: 0x1a01d03)
+    // 0.7.2 through 0.8.0 schedule a load between the compare and the jump; through 0.7.1
     // it was `cmp rax,3 / ja rel32 / mov r9,[rbp+disp]`.
     const EXPECT: [(usize, u8); 17] = [
         (0, 0x48),
@@ -3411,10 +3118,10 @@ unsafe fn patch_tick_finals_cap(slots: u8) -> String {
         (4, 0x48),
         (5, 0x8b),
         (6, 0x9d),
-        (7, 0xa8),
+        (7, 0x88),
         (8, 0x5f),
         (9, 0x00),
-        (10, 0x00), // mov rbx, [rbp+0x5fa8]
+        (10, 0x00), // mov rbx, [rbp+0x5f88] (0.8.0-beta: 0x5f40; 0.7.4: 0x5fa8; 0.7.2, 0.7.3: 0x5fb8)
         (11, 0x0f),
         (12, 0x87),
         (13, 0x6c),
@@ -3429,12 +3136,24 @@ unsafe fn patch_tick_finals_cap(slots: u8) -> String {
 // at four. Both the count path and the empty-team branch write the same
 // stack slot, which the renderer uses to fill empty item cells.
 unsafe fn patch_row_floor(slots: u8) -> String {
-    let sig = exe_base_addr() + 0xbf47e5;
-    const EXPECT: [(usize, u8); 20] = [
-        (0, 0x49), (1, 0x83), (2, 0xf9), (3, 0x05), // cmp r9, 5
-        (4, 0xb8), (5, 0x04), (6, 0x00), (7, 0x00), (8, 0x00), // mov eax, 4
-        (9, 0x49), (10, 0x0f), (11, 0x43), (12, 0xc1), // cmovae rax, r9
-        (13, 0x48), (14, 0x89), (15, 0x85), (16, 0xc8), (17, 0x0d), (18, 0x01), (19, 0x00),
+    let sig = exe_base_addr() + 0x84eee5; // 0.8.0: ingame mega-function 0x8484c0 +0x6a25 (0.8.0-beta: 0xbdc2f5, 0.7.4: 0xbf47e5)
+    // 0.7.4 inlined the row counter (0.7.3's call 0xcf0640, a max over the PlayerViewInfo buckets): its loop
+    // exits with `je` straight onto this clamp, with the count in r9. Through 0.7.3 the site was
+    // `mov bl,[rbp+d] / mov r14b,[rbp+d] / cmp rax,5 / mov ecx,4 / cmovae rcx,rax`, imms at +16/+18.
+    const EXPECT: [(usize, u8); 13] = [
+        (0, 0x49),
+        (1, 0x83),
+        (2, 0xf9),
+        (3, 0x05), //  cmp r9, 5     <- imm at +3
+        (4, 0xb8),
+        (5, 0x04),
+        (6, 0x00),
+        (7, 0x00),
+        (8, 0x00), //  mov eax, 4    <- imm at +5
+        (9, 0x49),
+        (10, 0x0f),
+        (11, 0x43),
+        (12, 0xc1), // cmovae rax, r9
     ];
     patch_bytes("row_floor", sig, &EXPECT, &[(3, slots + 1), (5, slots)])
 }
@@ -3454,7 +3173,7 @@ unsafe fn patch_empty_row_floor(slots: u8) -> String {
 // serves all ten rows, so surplus slots are already drawn empty; the 19-byte
 // form is unique in .text.
 unsafe fn patch_result_row_floor(slots: u8) -> String {
-    let sig = exe_base_addr() + 0xcffbcf; // TFM2 0.7.4.
+    let sig = exe_base_addr() + 0x9fd42c; // 0.8.0: match-result screen builder 0x9f9ea0 +0x358c (0.8.0-beta: 0xd7e8a6, 0.7.4: 0xcffbcf)
     const EXPECT: [(usize, u8); 19] = [
         (0, 0x48),
         (1, 0x83),
@@ -3504,7 +3223,7 @@ const O_SERVER_STATE_DATABASE: usize = 0x10;
 
 // The Database's `mod_items` `Vec` (cap, ptr, len), found where the settings
 // handler drops the old list.
-const O_DATABASE_MOD_ITEMS: usize = 0x16890; // 0.7.0-beta, 0.7.0-beta2 and 0.7.0 (0.6.4: 0x166e8); beta2 drops it in a callee, rcx = Database+0x13868, list at +0x3028
+const O_DATABASE_MOD_ITEMS: usize = 0x16d98; // 0.8.0: the settings handler 0x3c37490 drops it inline at +0x6f6, `lea rax,[r12+0x16d98]` (0.8.0-beta: 0x16d40, 0.7.0-beta..0.7.4: 0x16890, 0.6.4: 0x166e8); beta2 drops it in a callee, rcx = Database+0x13868, list at +0x3028
 
 // Size of one `ModItemEntry` (0.6.3: `lea rsi,[rcx+0x1a8]` steps that drop
 // loop). Its key, a `String`, is the first field: capacity, pointer, length.
@@ -3614,7 +3333,7 @@ const ROUTE_CHOICE: bool = true;
 // The 0.7.0 betas' is 0.6.3's resolver, the same contract as 0.6.4's: the
 // stack arguments at entry+0x28/+0x30/+0x38 and the rax/rdx return, read off
 // both.
-const ROUTE_PICKER_RVA: usize = 0x107c730; // TFM2 0.7.4.
+const ROUTE_PICKER_RVA: usize = 0xf5ebf0; // 0.8.0 (0.8.0-beta: 0x103b210, 0.7.4: 0x107c730); exe2exe strict unique, 917 bytes both, same 48-byte SIG
 // 48 bytes, unique in .text: the 8 pushes, `sub rsp,0xa8` and the argument
 // moves (no frame pointer on this build), ending on the build pointer read, so
 // it changes with `O_ATHLETE_BUILD_PTR`.
@@ -3624,16 +3343,22 @@ const ROUTE_PICKER_SIG: [u8; 48] = [
     0x4c, 0x24, 0x48, 0x4c, 0x8b, 0xac, 0x24, 0x10, 0x01, 0x00, 0x00, 0x48, 0x8b, 0x9a, 0x78, 0x03,
 ];
 const ROUTE_PICKER_ORIG_LEN: usize = 12; // the 8 pushes, an instruction boundary
-// The route graph's cache getter: rcx/rdx the catalog -> the graph `Rc` with
-// its strong count raised. Its thread-local cache is inlined here (`gs:[0x58]`
-// and a TLS index); 0.6.4's getter takes the key in rcx instead. On 0.7.0-beta2
-// it is the upgrade path's `mov rcx,rdi / mov rdx,rsi / call` at +0x74.
-const ROUTE_GRAPH_RVA: usize = 0x162f9c0; // TFM2 0.7.4.
+// The route graph's cache getter: rcx its thread-local key, rdx/r8 the
+// catalog -> the graph `Rc` with its strong count raised. 0.8.0 is back to
+// 0.6.4's form (key in rcx, `lea rcx,[rip+key]` before every call); 0.7.0
+// through 0.8.0-beta inlined the key and took the catalog in rcx/rdx. On 0.8.0
+// it is the upgrade path's `lea rcx,[key] / mov rdx,rdi / mov r8,rsi / call`
+// at +0x9b (and the new-item path's at +0x63).
+const ROUTE_GRAPH_RVA: usize = 0x1fa5790; // 0.8.0 (0.8.0-beta: 0x213d830, 0.7.4: 0x162f9c0); 693 bytes (0.8.0-beta: 1609), six callers, all with the same key
 const ROUTE_GRAPH_SIG: [u8; 48] = [
-    0x55, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x56, 0x57, 0x53, 0x48, 0x81, 0xec, 0x18,
-    0x01, 0x00, 0x00, 0x48, 0x8d, 0xac, 0x24, 0x80, 0x00, 0x00, 0x00, 0x48, 0xc7, 0x85, 0x90, 0x00,
-    0x00, 0x00, 0xfe, 0xff, 0xff, 0xff, 0x48, 0x89, 0x95, 0x80, 0x00, 0x00, 0x00, 0x48, 0x89, 0xce,
+    0x55, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x56, 0x57, 0x53, 0x48, 0x81, 0xec, 0xe8,
+    0x00, 0x00, 0x00, 0x48, 0x8d, 0xac, 0x24, 0x80, 0x00, 0x00, 0x00, 0x48, 0xc7, 0x45, 0x60, 0xfe,
+    0xff, 0xff, 0xff, 0x4c, 0x89, 0xc7, 0x48, 0x89, 0xd3, 0x48, 0x89, 0xc8, 0x31, 0xc9, 0xff, 0x10,
 ];
+// The getter's key, whose first word is the key's accessor (a frameless leaf
+// that returns the thread-local slot). Checked before every install.
+const ROUTE_GRAPH_KEY_RVA: usize = 0x49ea090; // 0.8.0
+const ROUTE_GRAPH_KEY_ACCESSOR_RVA: usize = 0x2180fc0; // 0.8.0
 // The graph, from the `Rc`'s start (strong count at +0): the next steps of
 // every item (`Vec<Vec<usize>>`, its pointer and length), a byte per item the
 // picker requires set, and a bit matrix of what builds into what (row = item,
@@ -3645,8 +3370,8 @@ const O_GRAPH_FLAGS_LEN: usize = 0x38;
 const O_GRAPH_REACH_PTR: usize = 0x48;
 const O_GRAPH_REACH_LEN: usize = 0x50; // in words
 const O_GRAPH_REACH_STRIDE: usize = 0x58; // words per row
-// The athlete's gold: the picker's last check, `mov rsi,[rsi+0x888]`.
-const O_ATHLETE_GOLD: usize = 0x888; // 0.7.0-beta2 (0.7.0-beta, 0.6.4: 0x868)
+// The athlete's gold: the picker's last check, `mov rsi,[rsi+0x9a8]`.
+const O_ATHLETE_GOLD: usize = 0x9a8; // 0.8.0 (0.8.0-beta: 0x8e8, 0.7.0-beta2..0.7.4: 0x888, 0.6.4: 0x868)
 // Catalog vtable slots the picker calls: the step's price and the tier.
 const VT_PRICE: usize = 0x68;
 const VT_TIER: usize = 0x70;
@@ -3689,9 +3414,12 @@ fn install_route_hook() {
 // Whether the graph getter is where this build has it; the detour is not
 // installed otherwise, since it reads the graph through it.
 unsafe fn route_graph_ok() -> bool {
-    let getter = exe_base_addr() + ROUTE_GRAPH_RVA;
+    let base = exe_base_addr();
+    let getter = base + ROUTE_GRAPH_RVA;
     readable(getter, ROUTE_GRAPH_SIG.len())
         && (0..ROUTE_GRAPH_SIG.len()).all(|i| *((getter + i) as *const u8) == ROUTE_GRAPH_SIG[i])
+        && safe_read_u64(base + ROUTE_GRAPH_KEY_RVA)
+            == Some((base + ROUTE_GRAPH_KEY_ACCESSOR_RVA) as u64)
 }
 
 // Installs a detour that runs after the original. The stub calls the original
@@ -4192,9 +3920,10 @@ struct RouteGraph {
 
 impl RouteGraph {
     unsafe fn of(catalog: usize, catalog_len: u64) -> Option<Self> {
-        let getter: unsafe extern "win64" fn(usize, usize) -> usize =
-            core::mem::transmute(exe_base_addr() + ROUTE_GRAPH_RVA);
-        let rc = getter(catalog, catalog_len as usize);
+        let base = exe_base_addr();
+        let getter: unsafe extern "win64" fn(usize, usize, usize) -> usize =
+            core::mem::transmute(base + ROUTE_GRAPH_RVA);
+        let rc = getter(base + ROUTE_GRAPH_KEY_RVA, catalog, catalog_len as usize);
         if rc < 0x10000 {
             return None;
         }
@@ -4327,7 +4056,7 @@ unsafe fn athlete_champion(athlete: usize, name: &mut [u8; CHAMP_NAME_MAX]) -> O
 // This half depends on hardcoded RVAs, byte patches and struct offsets, so on
 // a mismatch not one hook or patch is installed. Two checks: the exe's size,
 // and the entry prologues of hooks no other mod shares.
-const GAME_EXE_SIZE_074: u64 = 94_511_104;
+const GAME_EXE_SIZE_080: u64 = 103_913_984; // 0.8.0 (0.8.0-beta: 101_949_952, 0.7.4: 94_511_104, 0.7.3: 94_547_968)
 static VERSION_MSG: Mutex<String> = Mutex::new(String::new());
 // Decides whether this is the one game build this half is pinned to. Called once from init.
 fn check_game_version() -> bool {
@@ -4336,12 +4065,12 @@ fn check_game_version() -> bool {
     let size_ok = match exe_path().and_then(|p| fs::metadata(p).ok()) {
         Some(m) => {
             let sz = m.len();
-            if sz == GAME_EXE_SIZE_074 {
+            if sz == GAME_EXE_SIZE_080 {
                 true
             } else {
                 why = format!(
-                    "exe size mismatch: {}B (0.7.4 = {}B)",
-                    sz, GAME_EXE_SIZE_074
+                    "exe size mismatch: {}B (0.8.0 = {}B)",
+                    sz, GAME_EXE_SIZE_080
                 );
                 false
             }
@@ -4397,7 +4126,7 @@ fn check_game_version() -> bool {
     };
     let ok = size_ok && proto_ok;
     *VERSION_MSG.lock().unwrap_or_else(|e| e.into_inner()) = if ok {
-        "0.7.4 confirmed - active".to_string()
+        "0.8.0 confirmed - active".to_string()
     } else {
         format!("version mismatch -> this half is fully disabled ({})", why)
     };
@@ -4459,8 +4188,6 @@ of the mod is unaffected.
         patch_report.push_str(&format!("patch_tick_cap  : {rt}\n"));
         let rr = unsafe { patch_row_floor(slots) };
         patch_report.push_str(&format!("patch_row_floor : {rr}\n"));
-        let re = unsafe { patch_empty_row_floor(slots) };
-        patch_report.push_str(&format!("patch_empty_row : {re}\n"));
         let rm = unsafe { patch_result_row_floor(slots) };
         patch_report.push_str(&format!("patch_result_flr: {rm}\n"));
     }
