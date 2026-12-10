@@ -469,13 +469,22 @@ fn interpolate(gold: usize, lo: usize, hi: usize, cfg: &Settings) -> usize {
 fn boot(keys: &[String]) -> bool {
     keys.iter().any(|key| is_completed_boot(key))
 }
+fn recognize_training_at_start(sim: &StableSim<'_>, seed: u64, origin: Option<SimOriginKindV1>) {
+    if sim.tick() <= 1 && origin == Some(SimOriginKindV1::Unknown)
+        && crate::build_config::training_requested()
+        && !crate::build_config::is_test_match(seed)
+    {
+        let lineup = (0..sim.player_count())
+            .filter_map(|i| sim.player_at(i)?.champion()?.name())
+            .collect::<Vec<_>>();
+        crate::retribution::trace(|| format!("Training simulation seed={seed} lineup={lineup:?}"));
+        crate::build_config::recognize_training(seed, lineup);
+    }
+}
 pub(crate) fn start(sim: &StableSim<'_>) {
     let seed = simulation_seed(sim);
     let origin = sim.sim_origin().and_then(|origin| SimOriginKindV1::from_code(origin.kind));
-    if sim.tick() <= 1 && origin == Some(SimOriginKindV1::Unknown) {
-        let lineup = (0..sim.player_count()).filter_map(|i| sim.player_at(i)?.champion()?.name()).collect();
-        crate::build_config::recognize_training(seed, lineup);
-    }
+    recognize_training_at_start(sim, seed, origin);
     let at_start = sim.tick() <= 1
         && (crate::build_config::is_test_match(seed)
             || matches!(origin, Some(SimOriginKindV1::ServerPresim | SimOriginKindV1::ClientMatchView
@@ -673,6 +682,10 @@ pub(crate) fn tick(sim: &mut StableSim<'_>) {
         return;
     };
     let seed = simulation_seed(sim);
+    if sim.tick() <= 1 && crate::build_config::training_requested() {
+        let origin = sim.sim_origin().and_then(|origin| SimOriginKindV1::from_code(origin.kind));
+        recognize_training_at_start(sim, seed, origin);
+    }
     if seed != 0 && g.seed == 0 {
         g.seed = seed;
         if sim.tick() <= 1 && crate::build_config::is_test_match(seed) {

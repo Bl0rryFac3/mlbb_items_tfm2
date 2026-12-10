@@ -3743,16 +3743,24 @@ fn handle_event(ctx: &mut StableClient<'_>) {
             && matches!(event.kind, Some(UiEventKindV1::Click) | None)
         {
             let champions = snapshot_champions();
+            let find_champion = |label: &str| {
+                let id = label.split("?description.").nth(1).and_then(|key| key.strip_suffix(".name"));
+                champions.iter().find(|choice| Some(choice.id.as_str()) == id
+                    || choice.name == label || choice.id == label)
+            };
+            let popup = format!("{popup}.comp_test_popup");
             let mut lineup = Vec::new();
             for index in 0..10 {
-                let node = format!("{popup}.comp_test_popup.setup.slots.slot{index}.champion.name");
-                let Some(label) = ctx.ui_text(&node) else { continue };
-                let id = label.split("?description.").nth(1).and_then(|key| key.strip_suffix(".name"));
-                if let Some(choice) = champions.iter().find(|c| Some(c.id.as_str()) == id
-                    || c.name == label || c.id == label) {
+                let picker = format!("{popup}.champion_select.pick_slots.slot{index}.text");
+                let setup = format!("{popup}.setup.slots.slot{index}.champion.name");
+                let champion = [&picker, &setup].into_iter().find_map(|path| {
+                    find_champion(&ctx.ui_text(path)?)
+                });
+                if let Some(choice) = champion {
                     lineup.push(choice.id.clone());
                 }
             }
+            crate::retribution::trace(|| format!("Training selection at {control}: {lineup:?}"));
             crate::build_config::request_training(lineup);
             return;
         }

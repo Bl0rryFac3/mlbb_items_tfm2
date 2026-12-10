@@ -805,6 +805,12 @@ pub(crate) fn request_training(mut lineup: Vec<String>) {
     }
 }
 
+pub(crate) fn training_requested() -> bool {
+    REQUESTED_TRAINING.lock().is_ok_and(|request| {
+        request.as_ref().is_some_and(|(started, _)| started.elapsed().as_secs() < TEST_WINDOW_SECS)
+    })
+}
+
 pub(crate) fn recognize_training(seed: u64, mut lineup: Vec<String>) {
     if seed == 0 || is_test_match(seed) { return; }
     lineup.sort_unstable();
