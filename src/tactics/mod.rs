@@ -702,14 +702,8 @@ unsafe extern "C" fn cap_spawn(saved: *mut u64, _e: usize) -> u64 {
         // Smart Builds rule 18's lineups, under either team setting: every
         // athlete of a match spawns here before it plays.
         spawn_note_lineup(game, athlete);
-        // The rest only under `own_team_only`: otherwise
-        // `item_build_hook::decide_build` has already set these slots on the
-        // stable API, and two writers would fight over them.
-        if !crate::build_config::own_team_only_enabled() {
-            return;
-        }
-        // (1) The match's provider, watched or not: under `own_team_only` this
-        // only writes to the player's own five.
+        // (1) A confirmed Training fixture uses both sides' pins. The native
+        // path in a career is limited to the managed team scope.
         let provider = match safe_read_u64(game + O_GAME_PROVIDER) {
             Some(p) => p,
             None => return,
@@ -717,6 +711,12 @@ unsafe extern "C" fn cap_spawn(saved: *mut u64, _e: usize) -> u64 {
         if provider < 0x10000 || provider >= 0x0000_8000_0000_0000 {
             return;
         }
+        let seed = safe_read_u64(provider as usize + O_PROVIDER_SEED).unwrap_or(0);
+        let training = crate::build_config::is_test_match(seed);
+        if !training && !crate::build_config::own_team_only_enabled() {
+            return;
+        }
+        let _jungle = crate::jungle_mode::scope(seed);
         // (2) The champion.
         if !readable(athlete, ATHLETE_COPY_SIZE) {
             return;
@@ -755,7 +755,7 @@ unsafe extern "C" fn cap_spawn(saved: *mut u64, _e: usize) -> u64 {
         // left alone, since putting the player's build on the enemy is worse
         // than missing slot 0. The roster comes from every athlete's contract
         // (`roster_scan_step`), so it is known from load.
-        if owner.is_none() {
+        if owner.is_none() && !training {
             crate::hook::build_status(&format!("spawn/{champ}"), format!(
                 "preset skipped: athlete ownership unresolved; mine={:?}", is_my_athlete(athlete)
             ));
@@ -1801,6 +1801,39 @@ unsafe fn extra_slot_pick(
         })
 }
 
+// Training's engine route can repeat a final before our extra slots are
+// planned. Keep purchased slots and manual overrides, and use the same
+// candidate ranking as the extra slots for any automatic repeat.
+unsafe fn repair_training_duplicates(
+    ctx: usize,
+    buyer: Buyer,
+    champion: &str,
+    slots: &mut [u64],
+    owned: usize,
+    picked: u64,
+) {
+    let pins = (0..slots.len()).map(|slot| {
+        slot_n_catalog_index(champion, slot as u8, |key| scan_idx_cached(ctx, key))
+    }).collect::<Vec<_>>();
+    for slot in owned..slots.len() {
+        let index = slots[slot];
+        if picked & (1 << slot) != 0 || pins[slot] == Some(index) {
+            continue;
+        }
+        let repeats = slots[..slot].contains(&index)
+            || pins.iter().skip(slot + 1).any(|pin| *pin == Some(index));
+        if !repeats {
+            continue;
+        }
+        let mut taken = slots.to_vec();
+        taken.remove(slot);
+        taken.push(index);
+        if let Some(replacement) = extra_slot_pick(ctx, buyer, champion, slot, &taken, false) {
+            slots[slot] = replacement;
+        }
+    }
+}
+
 thread_local! {
     // How `extra_slot_pick` last filled a slot on this thread, for the Check
     // Tactics test log.
@@ -2620,15 +2653,10 @@ unsafe extern "C" fn buy_replace_ctx(saved: *mut u64, rsp_entry: usize) -> u64 {
         if tiers_put_back {
             retier_unstarted(tiers_ctx, athlete, owned, crate::item_tiers::mythical_of);
         }
-        // The game's four slots under `own_team_only`: the player's pins
-        // written straight into the build `Vec`, gated on `is_player`. The
-        // stable hook (`item_build_hook::decide_build`) sets these slots
-        // otherwise but cannot tell sides apart, so exactly one of the two
-        // runs.
-        //
-        // Slot 0 is already bought by the first buy decision, which is why
-        // `cap_spawn` (`SPAWN_INJECT_ENABLED`) plants it at spawn.
-        if own_team_only && is_player {
+        // Composition Test bypasses decide_build in 0.8.0. Apply its pins
+        // for both teams at purchase time, regardless of the career scope.
+        // In a career only managed athletes need this path.
+        if is_training || (own_team_only && is_player) {
             let ctx012 = rd_u64(rsp_entry + BUY_ENTRY_CTX) as usize;
             let bptr = rd_u64(athlete + O_ATHLETE_BUILD_PTR) as usize;
             let blen = rd_u64(athlete + O_ATHLETE_BUILD_LEN);
@@ -2773,6 +2801,15 @@ unsafe extern "C" fn buy_replace_ctx(saved: *mut u64, rsp_entry: usize) -> u64 {
                         if slots[si] != t && writable(ptr + si * 8, 8) {
                             wr_u64(ptr + si * 8, t);
                             slots[si] = t;
+                        }
+                    }
+                }
+                if is_training {
+                    repair_training_duplicates(ctx, Buyer { athlete, seed: seed_r9 },
+                        champ, &mut slots, owned as usize, picked);
+                    for (si, &index) in slots.iter().enumerate().skip(owned as usize) {
+                        if rd_u64(ptr + si * 8) != index && writable(ptr + si * 8, 8) {
+                            wr_u64(ptr + si * 8, index);
                         }
                     }
                 }

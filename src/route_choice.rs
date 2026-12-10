@@ -271,6 +271,7 @@ pub(crate) fn note_spawn(seed: u64, side: u64, champion: &str) {
     if seed == 0 || champion.is_empty() {
         return;
     }
+    let training_requested = crate::build_config::training_requested();
     let Ok(mut lineups) = LINEUPS.lock() else {
         return;
     };
@@ -281,6 +282,10 @@ pub(crate) fn note_spawn(seed: u64, side: u64, champion: &str) {
             .any(|(s, c)| *s == side && c == champion)
         {
             lineup.seats.push((side, champion.to_string()));
+        }
+        if training_requested && matches!(lineup.seats.len(), 2 | 10) {
+            let champions = lineup.seats.iter().map(|(_, champion)| champion.clone()).collect();
+            crate::build_config::recognize_training(seed, champions);
         }
         return;
     }

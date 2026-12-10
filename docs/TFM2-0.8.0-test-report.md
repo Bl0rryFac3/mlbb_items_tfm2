@@ -41,3 +41,11 @@ The first UI fix removed the duplicate layers for Berserker’s Fury and Spirit 
 Build Stats showed Demon’s historical purchases through slot six, including Ancient Ghostatue in two games. Build Planner opened from that champion and accepted Ancient Ghostatue into the draft, displaying its estimated cost range and the first completed item. This exercised the draft editor and did not establish that the shop follows its pins.
 
 ![A Legacy item selected in Build Planner on 0.8.0](screenshots/v080-followup-planner.png)
+
+## Training purchase follow-up
+
+The first purchase-path revision sent confirmed Training matches through the existing pin resolver for both teams. In a v0.8.0 quick simulation, none of the ten final inventories repeated the same Mythical key. Several later pins landed, including Mythical Disaster Truncheon for Ice Mage and Mythical Soul Scroll for Magic Knight. The fixture changed the order of a few champions from the prior run, so the outcomes are evidence for this lineup only. Initial targets still missed the first pins. For example, Magic Knight finished with Mythical Berserker’s Fury first despite the Disaster Truncheon pin.
+
+![Quick Simulation after applying later saved pins and replacing automatic duplicates](screenshots/v080-followup-pins-result.png)
+
+ABI 13 reports damage after landing and exposes combined shield HP. It provides no lethal-hit interception or handle to inspect or remove a specific shield layer. Riot Items’ Guardian Angel uses an undying buff and checks for one HP, which fails MLBB Immortality’s existing rule that naturally reaching one HP must leave its cooldown available. The item attack callback also lacks the host’s full mitigation context for flat and target-scaled penetration. These three mechanics still need a compatible implementation and live checks.
