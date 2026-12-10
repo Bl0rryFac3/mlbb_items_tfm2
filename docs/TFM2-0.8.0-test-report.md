@@ -34,6 +34,6 @@ Item Info also showed overlapping native and mod details on Spirit Wheel. The fo
 
 ![Spirit Wheel showing overlap before the Item Info fix](screenshots/v080-followup-overlap.png)
 
-The first UI fix removed the duplicate layers for Berserker’s Fury and Spirit Wheel in Wine. It also hid the native icon, tier and price. The next source revision renders those values in the mod’s own pane.
+The first UI fix removed the duplicate layers for Berserker’s Fury and Spirit Wheel in Wine. It also hid the native icon, tier and price. The next build displayed Spirit Wheel’s icon, Tier 1, 175 G, colored Soul Steal text and Soul Scroll recipe together in Wine.
 
-![Spirit Wheel after removing the duplicate native details](screenshots/v080-followup-catalog.png)
+![Spirit Wheel after removing the duplicate native details and restoring its metadata](screenshots/v080-followup-item-info.png)
