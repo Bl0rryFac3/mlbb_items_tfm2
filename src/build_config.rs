@@ -161,6 +161,7 @@ pub(crate) fn career_started() {
     TRAINING_MATCH.store(false, Ordering::Relaxed);
     if let Ok(mut window) = TEST_WINDOW.lock() { *window = None; }
     if let Ok(mut spawns) = TEST_SPAWNS.lock() { spawns.clear(); }
+    request_training(Vec::new());
     for seed in &TEST_SEEDS { seed.store(0, Ordering::Relaxed); }
     let _ = load_cached();
 }
@@ -532,6 +533,19 @@ mod roster_tests {
     use super::*;
 
     #[test]
+    fn training_request_identifies_only_its_full_lineup_and_single_seed() {
+        let names = |a: &str, b: &str| vec![a.to_owned(), b.to_owned()];
+        let seed = 0x0800_0800_ffee;
+        request_training(names("mage", "tank"));
+        recognize_training(seed + 1, names("mage", "mage"));
+        assert!(!is_test_match(seed + 1));
+        recognize_training(seed, names("tank", "mage"));
+        assert!(is_test_match(seed));
+        recognize_training(seed + 2, names("mage", "tank"));
+        assert!(!is_test_match(seed + 2));
+    }
+
+    #[test]
     fn roster_is_unavailable_to_the_ui_until_the_current_career_reports_it() {
         let mut roster = ScorerRoster::default();
         roster.record(4, &["alchemist".into(), "cf_alistar".into()]);
@@ -780,6 +794,30 @@ fn pin_key<'a>(pins: &'a PinSnapshot, champion: &str, role: Role, known: bool) -
 // overwrite each other.
 
 static LINEUP_ROLES: Mutex<Option<Arc<HashMap<String, Role>>>> = Mutex::new(None);
+
+// The 0.8 Composition Test does not call the stable build-choice callback.
+static REQUESTED_TRAINING: Mutex<Option<(Instant, Vec<String>)>> = Mutex::new(None);
+
+pub(crate) fn request_training(mut lineup: Vec<String>) {
+    lineup.sort_unstable();
+    if let Ok(mut request) = REQUESTED_TRAINING.lock() {
+        *request = matches!(lineup.len(), 2 | 10).then(|| (Instant::now(), lineup));
+    }
+}
+
+pub(crate) fn recognize_training(seed: u64, mut lineup: Vec<String>) {
+    if seed == 0 || is_test_match(seed) { return; }
+    lineup.sort_unstable();
+    let Ok(mut request) = REQUESTED_TRAINING.lock() else { return };
+    let Some((started, expected)) = request.as_ref() else { return };
+    if started.elapsed().as_secs() >= TEST_WINDOW_SECS {
+        *request = None;
+    } else if *expected == lineup {
+        let slot = NEXT_TEST_SEED.fetch_add(1, Ordering::Relaxed) % TEST_SEEDS.len();
+        TEST_SEEDS[slot].store(seed, Ordering::Release);
+        *request = None;
+    }
+}
 
 // Whether the last item-build route call set up a lane or 5v5 test. Read by
 // `tactics` for its team-id bookkeeping; the test's own athletes are found

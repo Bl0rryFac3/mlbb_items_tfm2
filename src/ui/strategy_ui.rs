@@ -3738,6 +3738,26 @@ fn handle_event(ctx: &mut StableClient<'_>) {
     }
     let path = event.path.clone();
 
+    if let Some((popup, control)) = path.rsplit_once(".comp_test_popup.") {
+        if matches!(control, "setup.run" | "champion_select.run" | "tactics.run")
+            && matches!(event.kind, Some(UiEventKindV1::Click) | None)
+        {
+            let champions = snapshot_champions();
+            let mut lineup = Vec::new();
+            for index in 0..10 {
+                let node = format!("{popup}.comp_test_popup.setup.slots.slot{index}.champion.name");
+                let Some(label) = ctx.ui_text(&node) else { continue };
+                let id = label.split("?description.").nth(1).and_then(|key| key.strip_suffix(".name"));
+                if let Some(choice) = champions.iter().find(|c| Some(c.id.as_str()) == id
+                    || c.name == label || c.id == label) {
+                    lineup.push(choice.id.clone());
+                }
+            }
+            crate::build_config::request_training(lineup);
+            return;
+        }
+    }
+
     if path == BUILDS_TAB {
         // This tab only exists on the strategy screen, so its host is settled.
         // `post_update` has almost certainly said so already; saying it here too
@@ -4201,6 +4221,11 @@ impl StableExtension for StrategyPicker {
         // below, which tears the editor down. Gated on visibility, since the
         // panel exists while the Training screen is loaded.
         if let Some(tactics) = resolve_comp_tactics(ctx) {
+            if let Some(popup) = tactics.strip_suffix(".tactics") {
+                for step in ["setup", "champion_select", "tactics"] {
+                    REGISTERED.register(ctx, &format!("{popup}.{step}.run"));
+                }
+            }
             if ctx.ui_visible(&tactics).unwrap_or(false) {
                 comp_test_host(ctx, &tactics);
                 // After the line above, which points the paths at this host.

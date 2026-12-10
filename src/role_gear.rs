@@ -472,6 +472,10 @@ fn boot(keys: &[String]) -> bool {
 pub(crate) fn start(sim: &StableSim<'_>) {
     let seed = simulation_seed(sim);
     let origin = sim.sim_origin().and_then(|origin| SimOriginKindV1::from_code(origin.kind));
+    if sim.tick() <= 1 && origin == Some(SimOriginKindV1::Unknown) {
+        let lineup = (0..sim.player_count()).filter_map(|i| sim.player_at(i)?.champion()?.name()).collect();
+        crate::build_config::recognize_training(seed, lineup);
+    }
     let at_start = sim.tick() <= 1
         && (crate::build_config::is_test_match(seed)
             || matches!(origin, Some(SimOriginKindV1::ServerPresim | SimOriginKindV1::ClientMatchView
