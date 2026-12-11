@@ -1810,10 +1810,10 @@ unsafe fn extra_slot_pick(
         })
 }
 
-// Training's engine route can repeat a final before our extra slots are
-// planned. Keep purchased slots and manual overrides, and use the same
-// candidate ranking as the extra slots for any automatic repeat.
-unsafe fn repair_training_duplicates(
+// Training and post-draft pins can leave a final in an automatic slot after
+// it has already been assigned to another slot. Keep purchased slots and
+// manual overrides, and rank any replacement like an extra slot.
+unsafe fn repair_automatic_duplicates(
     ctx: usize,
     buyer: Buyer,
     champion: &str,
@@ -2809,8 +2809,12 @@ unsafe extern "C" fn buy_replace_ctx(saved: *mut u64, rsp_entry: usize) -> u64 {
                         }
                     }
                 }
-                if is_training {
-                    repair_training_duplicates(ctx, Buyer { athlete, seed: seed_r9 },
+                let repeated_target = || {
+                    slots.iter().enumerate().skip(owned as usize)
+                        .any(|(slot, index)| slots[..slot].contains(index))
+                };
+                if is_training || ((is_live || is_player) && designate && repeated_target()) {
+                    repair_automatic_duplicates(ctx, Buyer { athlete, seed: seed_r9 },
                         champ, &mut slots, owned as usize, picked);
                     for (si, &index) in slots.iter().enumerate().skip(owned as usize) {
                         if rd_u64(ptr + si * 8) != index && writable(ptr + si * 8, 8) {
