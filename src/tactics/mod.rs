@@ -702,8 +702,8 @@ unsafe extern "C" fn cap_spawn(saved: *mut u64, _e: usize) -> u64 {
         // Smart Builds rule 18's lineups, under either team setting: every
         // athlete of a match spawns here before it plays.
         spawn_note_lineup(game, athlete);
-        // (1) A confirmed Training fixture uses both sides' pins. The native
-        // path in a career is limited to the managed team scope.
+        // (1) Apply saved pins before the first purchase. The draft may have
+        // decided the initial build before the player edited it in Tactics.
         let provider = match safe_read_u64(game + O_GAME_PROVIDER) {
             Some(p) => p,
             None => return,
@@ -713,9 +713,7 @@ unsafe extern "C" fn cap_spawn(saved: *mut u64, _e: usize) -> u64 {
         }
         let seed = safe_read_u64(provider as usize + O_PROVIDER_SEED).unwrap_or(0);
         let training = crate::build_config::is_test_match(seed);
-        if !training && !crate::build_config::own_team_only_enabled() {
-            return;
-        }
+        let own_team_only = crate::build_config::own_team_only_enabled();
         let _jungle = crate::jungle_mode::scope(seed);
         // (2) The champion.
         if !readable(athlete, ATHLETE_COPY_SIZE) {
@@ -755,7 +753,7 @@ unsafe extern "C" fn cap_spawn(saved: *mut u64, _e: usize) -> u64 {
         // left alone, since putting the player's build on the enemy is worse
         // than missing slot 0. The roster comes from every athlete's contract
         // (`roster_scan_step`), so it is known from load.
-        if owner.is_none() && !training {
+        if own_team_only && owner.is_none() && !training {
             crate::hook::build_status(&format!("spawn/{champ}"), format!(
                 "preset skipped: athlete ownership unresolved; mine={:?}", is_my_athlete(athlete)
             ));
@@ -779,7 +777,7 @@ unsafe extern "C" fn cap_spawn(saved: *mut u64, _e: usize) -> u64 {
             // get; swap in the pin-aware one it recorded before the pins are
             // written. Not in multiplayer: only the host's server records
             // those, and every machine has to plant the same pins.
-            if !crate::multiplayer::active() {
+            if own_team_only && !crate::multiplayer::active() {
                 spawn_paste_pinned_build(champ, bptr, blen, cat_base, cat_len);
             }
             crate::own_team_log::line(|| {
@@ -2653,10 +2651,9 @@ unsafe extern "C" fn buy_replace_ctx(saved: *mut u64, rsp_entry: usize) -> u64 {
         if tiers_put_back {
             retier_unstarted(tiers_ctx, athlete, owned, crate::item_tiers::mythical_of);
         }
-        // Composition Test bypasses decide_build in 0.8.0. Apply its pins
-        // for both teams at purchase time, regardless of the career scope.
-        // In a career only managed athletes need this path.
-        if is_training || (own_team_only && is_player) {
+        // Composition Test bypasses decide_build, and career players can edit
+        // their pins after the draft has decided the initial builds.
+        if !own_team_only || is_player {
             let ctx012 = rd_u64(rsp_entry + BUY_ENTRY_CTX) as usize;
             let bptr = rd_u64(athlete + O_ATHLETE_BUILD_PTR) as usize;
             let blen = rd_u64(athlete + O_ATHLETE_BUILD_LEN);
