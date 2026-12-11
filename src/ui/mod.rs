@@ -13,6 +13,8 @@ pub(crate) mod roam_ui;
 mod name_search;
 mod options_dialog;
 pub(crate) mod options_row;
+mod purchase_options;
+mod purchases;
 mod first_slot_options;
 mod jungle_options;
 pub(crate) mod build_stats;

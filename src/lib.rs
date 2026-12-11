@@ -18,6 +18,8 @@ mod route_choice;
 mod role_gear;
 mod first_slot_rules;
 mod jungle_mode;
+mod shop_mode;
+mod purchase_timeline;
 mod jungle_order;
 mod legacy_gear;
 mod retribution;
@@ -332,6 +334,8 @@ impl StableServerExtension for NativeTapExtension {
         // And one once its game settings have the mod's match rules.
         utils::match_rules::sync_server(ctx);
         item_tiers::sync_server(ctx);
+        shop_mode::sync_server(ctx);
+        purchase_timeline::sync_server(ctx);
         // The patch of the sets the Item Stats tab cannot place by seed: every
         // league's but the player's own.
         item_stats::place_captures(ctx);
@@ -352,6 +356,8 @@ impl StableServerExtension for NativeTapExtension {
         // Or a player's builds, for every player in a multiplayer session.
         if patches::handle_command(ctx, command)
             || jungle_mode::handle_command(ctx, command)
+            || shop_mode::handle_command(ctx, command)
+            || purchase_timeline::handle_command(ctx, command)
             || item_tiers::handle_command(ctx, command)
             || multiplayer::handle_command(ctx, command)
         {
@@ -367,6 +373,8 @@ impl StableServerExtension for NativeTapExtension {
         // one's.
         multiplayer::server_started();
         jungle_mode::server_started(ctx);
+        shop_mode::server_started(ctx);
+        purchase_timeline::server_started(ctx);
         // The mod's numbers for the game's own thirty items, into this
         // server's item settings, before it creates a match.
         item_stats::server_started();

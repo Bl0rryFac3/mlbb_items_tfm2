@@ -22,6 +22,7 @@ use std::sync::Mutex;
 pub mod driver;
 pub(crate) mod heal_shield;
 mod vanilla_removal;
+pub(crate) mod shop;
 
 const TRACE_FILES: bool = false;
 
@@ -4216,6 +4217,7 @@ of the mod is unaffected.
         }
         return false;
     }
+    shop::install();
     // The patch report: every patch skips silently on a mismatch, so without it
     // "the signature moved" and "it works" look the same. Written when
     // `TRACE_FILES` is on.

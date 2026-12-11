@@ -269,6 +269,7 @@ pub(crate) fn sync(ctx: &mut StableClient<'_>) {
     let competition = options_dialog::competition_up(ctx, &dialog);
     ctx.ui_set_visible(&row, competition);
     super::jungle_options::sync(ctx, &contents, competition);
+    super::purchase_options::sync(ctx, &contents, competition);
     super::first_slot_options::sync(ctx,&contents,false,competition);
     if opened || frame % LOG_EVERY == 0 {
         log("dialog", || {

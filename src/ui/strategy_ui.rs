@@ -4161,6 +4161,7 @@ impl StableExtension for StrategyPicker {
         // line above, whose word it takes that the save has been read.
         build_config::sync_settings(ctx);
         crate::jungle_mode::sync(ctx);
+        crate::shop_mode::sync_client(ctx);
 
         // The save's item balance patches: state, due checks, and patched
         // numbers in any item tooltip up, after the save is read. One atomic
@@ -4210,6 +4211,7 @@ impl StableExtension for StrategyPicker {
         // because that screen is not this one; outside a match it is one failed
         // lookup.
         crate::match_builds::sync(ctx);
+        super::purchases::sync(ctx);
 
         // What the item under the cursor has cost its athlete, in the game's
         // own item tooltip of a match. Unconditional for the same reason,

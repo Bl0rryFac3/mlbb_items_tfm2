@@ -2030,6 +2030,8 @@ impl StableMatchHook for MatchHooks {
         blood::reset(sim);
         crate::heal_shield_power::on_match_start(sim);
         crate::role_gear::start(sim);
+        crate::shop_mode::begin(sim);
+        crate::purchase_timeline::start(sim);
         crate::item_stats::sim::EndOfMatchItems.on_match_start(sim);
     }
     fn on_match_tick(&self, sim: &mut StableSim<'_>, seed: u64) {
@@ -2040,6 +2042,7 @@ impl StableMatchHook for MatchHooks {
         rules::recover_sustain(sim);
         rules::note_inventory(sim);
         crate::role_gear::tick(sim);
+        crate::purchase_timeline::tick(sim);
         crate::match_builds::on_match_tick(sim);
         crate::item_spend::on_match_tick(sim);
         crate::item_counts::on_match_tick(sim);
