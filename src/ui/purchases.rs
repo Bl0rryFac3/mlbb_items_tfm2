@@ -167,7 +167,9 @@ fn root(ctx: &StableClient<'_>) -> Option<&'static str> {
 pub(super) fn sync(ctx: &mut StableClient<'_>) {
     if ctx.client_scene_kind() != Some(ClientSceneKindV1::MatchResult) {
         if let Ok(mut view) = VIEW.lock() {
-            *view = None;
+            if view.take().is_some() {
+                EVENTS.forget();
+            }
         }
         return;
     }
