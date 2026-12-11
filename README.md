@@ -1,24 +1,20 @@
-# MLBB Items v1.10.0-rc.4
+# MLBB Items v1.10.0
 
 MLBB Items brings Mobile Legends equipment to **Teamfight Manager 2 v0.8.0** on Windows. Plan six-slot builds, adjust item stats and passives, and choose how junglers gear up in your career.
 
-## In Teamfight Manager 2 v0.8.0
+## Purchase rules and match history
 
-Career saves keep their Item Rules and jungle equipment mode when you switch between saves. In career matches, you can edit and save pins in **Tactics → Builds** after the draft with **Apply To All Players** selected.
+Open **Options → Competition → Item Purchases** to choose when champions can buy. **Fountain Only** follows the game's usual shop rules and is the default. **Buy Anywhere** lets champions buy components and finish equipment away from base, including during fights. Your choice is saved with the career and takes effect from the next match.
 
-Statistics puts Item Stats after Power, followed by Build Stats. Training follows saved item pins and shows the equipment each champion finished with. Immortality, Blood Wings, and flat and scaling penetration work on 0.8.0.
-
-Open **Options → Competition → Item Purchases** to choose when champions can buy. **Fountain Only** follows the usual shop timing and is the default. **Buy Anywhere** lets champions buy and upgrade gear as soon as they can afford it, even during a fight. Your choice is saved with the career and applies from the next match.
+![Item Purchases in Competition options with Buy Anywhere selected](docs/screenshots/item-purchase-rules.png)
 
 Open **Purchase Timeline** in **Match Result** to see what each champion bought, when they bought it, and how much gold they spent. Filter by team or champion to follow a build. For a past set, open its replay from **Schedule** and choose **Purchase Timeline**.
 
-![Build Stats in a career on 0.8.0](docs/screenshots/v080-build-stats.png)
-
-![Equipment on both teams after a 5v5 Composition Test](docs/screenshots/v080-rc2-training-result.png)
+![Purchase Timeline showing components and gold spent in Match Result](docs/screenshots/purchase-timeline.png)
 
 ## Install or update
 
-1. Get `MLBB_Items_TFM2_0.8.0_v1.10.0-rc.4_Windows.zip` for this test build.
+1. Get `MLBB_Items_TFM2_0.8.0_v1.10.0_Windows.zip` from GitHub Releases.
 2. Close the game and back up your save and any MLBB Items presets you want to keep.
 3. Move your old `mlbb_items` folder out of `mods`, then extract the ZIP so you have `mods/mlbb_items/mod.mod_info`.
 4. Start the game, disable Riot Items, enable **MLBB Items**, and restart. If items are missing when you open a career, save it, return to the title screen, and load it again. The **Mods** column should show **Match**.
@@ -51,6 +47,8 @@ The badge carries over to upgraded boots.
 ## Plan builds and check results
 
 Pin up to six items per champion and role. Smart Builds fills open slots. **Force Jungle First** prioritizes the active jungle gear, while **Force Roam Boots First** prioritizes Support footwear. The **Build Planner** previews the first purchase and first completed item, flags skipped or moved pins, and lets you save alternate builds. Classic-only pins are available again when you switch back to Classic Jungle.
+
+In career matches, save post-draft pins in **Tactics → Builds** before starting the match. Choose **Apply To All Players** to apply the saved builds to champions on both teams.
 
 ![Build Planner showing the first purchase, equipment search, and a Classic-only pin](docs/screenshots/jungle-pin-warning.png)
 
