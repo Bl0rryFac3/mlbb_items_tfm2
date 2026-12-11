@@ -55,6 +55,7 @@ struct Results {
 
 static RESULTS: Mutex<Option<Results>> = Mutex::new(None);
 static VIEWED_SEED: AtomicU64 = AtomicU64::new(0);
+static REPLAY_SEED: AtomicU64 = AtomicU64::new(0);
 
 pub(crate) fn trace(message: impl FnOnce() -> String) {
     static DIAGNOSTICS: OnceLock<bool> = OnceLock::new();
@@ -79,17 +80,31 @@ fn live_origin(origin: Option<SimOriginV1>) -> bool {
 }
 
 fn mark_viewed(seed: u64, origin: Option<SimOriginV1>) {
-    if seed != 0 && matches!(
-        origin.and_then(|origin| SimOriginKindV1::from_code(origin.kind)),
-        Some(SimOriginKindV1::ClientMatchView | SimOriginKindV1::ClientSpectate | SimOriginKindV1::ClientReplay)
-    ) {
-        VIEWED_SEED.store(seed, Ordering::Release);
+    if seed == 0 {
+        return;
+    }
+    let kind = origin.and_then(|origin| SimOriginKindV1::from_code(origin.kind));
+    match kind {
+        Some(SimOriginKindV1::ClientReplay) => {
+            VIEWED_SEED.store(seed, Ordering::Release);
+            REPLAY_SEED.store(seed, Ordering::Release);
+        }
+        Some(SimOriginKindV1::ClientMatchView | SimOriginKindV1::ClientSpectate) => {
+            REPLAY_SEED.store(0, Ordering::Release);
+            VIEWED_SEED.store(seed, Ordering::Release);
+        }
+        _ => {}
     }
 }
 
 pub(crate) fn viewed_seed() -> Option<u64> {
     let seed = VIEWED_SEED.load(Ordering::Acquire);
     (seed != 0).then_some(seed)
+}
+
+pub(crate) fn replay_seed() -> Option<u64> {
+    let seed = REPLAY_SEED.load(Ordering::Acquire);
+    (seed != 0 && viewed_seed() == Some(seed)).then_some(seed)
 }
 
 pub(crate) fn start(sim: &StableSim<'_>) {
@@ -200,12 +215,15 @@ pub(crate) fn tick(sim: &StableSim<'_>) {
     }
 }
 
-pub(crate) fn for_result(ctx: &mut StableClient<'_>, seed: u64) -> Option<Arc<Timeline>> {
-    // Confirmed, saved results are preferred over a new simulated rendition.
-    if let Some(data) = ctx.save_get_bytes(&key(seed)) {
-        if let Ok(saved) = serde_json::from_slice::<Timeline>(&data) {
-            return (saved.seed == seed).then(|| Arc::new(saved));
-        }
+pub(crate) fn saved_result(ctx: &StableClient<'_>, seed: u64) -> Option<Arc<Timeline>> {
+    let data = ctx.save_get_bytes(&key(seed))?;
+    let saved = serde_json::from_slice::<Timeline>(&data).ok()?;
+    (saved.seed == seed).then(|| Arc::new(saved))
+}
+
+pub(crate) fn for_result(ctx: &StableClient<'_>, seed: u64) -> Option<Arc<Timeline>> {
+    if let Some(saved) = saved_result(ctx, seed) {
+        return Some(saved);
     }
     let mut lock = RESULTS.lock().ok()?;
     let results = lock.as_mut()?;
@@ -218,6 +236,7 @@ pub(crate) fn for_result(ctx: &mut StableClient<'_>, seed: u64) -> Option<Arc<Ti
 }
 
 pub(crate) fn server_started(_: &StableServerCtx<'_>) {
+    REPLAY_SEED.store(0, Ordering::Release);
     VIEWED_SEED.store(0, Ordering::Release);
     if let Ok(mut lock) = RESULTS.lock() {
         *lock = None;

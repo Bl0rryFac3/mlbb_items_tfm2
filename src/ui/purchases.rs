@@ -11,6 +11,7 @@ const BUTTONS: [&str; 7] = ["close", "both", "blue", "red", "champion", "previou
 
 #[derive(Default)]
 struct View {
+    surface: &'static str,
     visible: bool,
     can_advance: bool,
     dirty: bool,
@@ -165,27 +166,45 @@ fn root(ctx: &StableClient<'_>) -> Option<&'static str> {
 }
 
 pub(super) fn sync(ctx: &mut StableClient<'_>) {
-    if ctx.client_scene_kind() != Some(ClientSceneKindV1::MatchResult) {
+    let live_result = ctx.client_scene_kind() == Some(ClientSceneKindV1::MatchResult);
+    let replay_seed = purchase_timeline::replay_seed();
+    let surface = if live_result {
+        root(ctx)
+    } else if replay_seed.is_some() && ctx.ui_exists("ingame.header.game_time.value") {
+        Some("ingame")
+    } else {
+        None
+    };
+    let Some(root) = surface else {
         if let Ok(mut view) = VIEW.lock() {
-            if view.take().is_some() {
+            if let Some(previous) = view.take() {
                 EVENTS.forget();
+                ctx.ui_remove_node(&format!("{}.{}", previous.surface, PANEL));
+                ctx.ui_remove_node(&format!("{}.{}", previous.surface, OPEN));
             }
         }
         return;
+    };
+    let Ok(mut lock) = VIEW.lock() else { return };
+    if lock.as_ref().is_some_and(|view| view.surface != root) {
+        *lock = None;
+        EVENTS.forget();
     }
-    let Some(root) = root(ctx) else { return };
     let button_path = format!("{root}.{OPEN}");
     if !ctx.ui_exists(&button_path) {
         let text = super::button_text("Purchase Timeline", 18, false);
+        let position = if live_result { "x:-34px; y:26px;" }
+            else { "x:-20px; anchor_y:1; pivot_y:1; y:-16px;" };
         let source = format!(r#"{OPEN}:color_icon_button {{@"asset/base/style/main#tertiary_button";
-            anchor_x:1; pivot_x:1; x:-34px; y:26px; width:232px; height:36px; {text} }}"#);
+            anchor_x:1; pivot_x:1; {position} width:232px; height:36px; {text} }}"#);
         if ctx.ui_spawn_source(root, &source) {
             EVENTS.register(ctx, &button_path);
         }
     }
-    let Ok(mut lock) = VIEW.lock() else { return };
-    let view = lock.get_or_insert_with(View::default);
-    if let Some(seed) = purchase_timeline::viewed_seed().or_else(crate::tactics::rendered_seed) {
+    let view = lock.get_or_insert_with(|| View { surface: root, ..View::default() });
+    let seed = if live_result { purchase_timeline::viewed_seed().or_else(crate::tactics::rendered_seed) }
+        else { replay_seed };
+    if let Some(seed) = seed {
         if view.seed != Some(seed) {
             view.data = None;
             view.seed = Some(seed);
@@ -194,7 +213,12 @@ pub(super) fn sync(ctx: &mut StableClient<'_>) {
         }
         if view.data.is_none() && view.lookup_delay == 0 {
             view.lookup_delay = 15;
-            if let Some(data) = purchase_timeline::for_result(ctx, seed) {
+            let data = if live_result {
+                purchase_timeline::for_result(ctx, seed)
+            } else {
+                purchase_timeline::saved_result(ctx, seed)
+            };
+            if let Some(data) = data {
                 view.data = Some(data);
                 view.dirty = true;
             }
