@@ -639,6 +639,13 @@ const SEEDCTOR_ORIG_LEN: usize = 12; // the 8 pushes only; the jmp back lands on
 static SEEDCTOR_INSTALLED: AtomicU64 = AtomicU64::new(0);
 static RENDER_PROVIDER: AtomicU64 = AtomicU64::new(0); // the rendered sim's provider (the primary is_live gate)
 static LIVE_SEED: AtomicU64 = AtomicU64::new(0); // the rendered match's seed, from the launcher hook
+
+fn is_live_match(provider: u64, seed: u64) -> bool {
+    let live_seed = LIVE_SEED.load(Ordering::Relaxed);
+    let rendered = RENDER_PROVIDER.load(Ordering::Relaxed);
+    (live_seed != 0 && seed == live_seed) || (rendered != 0 && provider == rendered)
+}
+
 unsafe extern "C" fn cap_seed_ctor(saved: *mut u64, _e: usize) -> u64 {
     if saved.is_null() {
         return 0;
@@ -714,6 +721,9 @@ unsafe extern "C" fn cap_spawn(saved: *mut u64, _e: usize) -> u64 {
         let seed = safe_read_u64(provider as usize + O_PROVIDER_SEED).unwrap_or(0);
         let training = crate::build_config::is_test_match(seed);
         let own_team_only = crate::build_config::own_team_only_enabled();
+        if !training && !own_team_only && !is_live_match(provider, seed) {
+            return;
+        }
         let _jungle = crate::jungle_mode::scope(seed);
         // (2) The champion.
         if !readable(athlete, ATHLETE_COPY_SIZE) {
@@ -777,7 +787,7 @@ unsafe extern "C" fn cap_spawn(saved: *mut u64, _e: usize) -> u64 {
             // get; swap in the pin-aware one it recorded before the pins are
             // written. Not in multiplayer: only the host's server records
             // those, and every machine has to plant the same pins.
-            if own_team_only && !crate::multiplayer::active() {
+            if (training || own_team_only) && !crate::multiplayer::active() {
                 spawn_paste_pinned_build(champ, bptr, blen, cat_base, cat_len);
             }
             crate::own_team_log::line(|| {
@@ -2499,16 +2509,13 @@ unsafe extern "C" fn buy_replace_ctx(saved: *mut u64, rsp_entry: usize) -> u64 {
         // its seed matching `LIVE_SEED` (or the provider being
         // `RENDER_PROVIDER`) marks the on-screen match. Most buy calls are
         // background sims and must exit before any syscall.
-        let lseed = LIVE_SEED.load(Ordering::Relaxed);
         let provider_now = safe_read_u64(rsp_entry + BUY_ENTRY_PROVIDER).unwrap_or(0);
         let seed_r9 = if provider_now >= 0x10000 && provider_now < 0x0000_8000_0000_0000 {
             safe_read_u64(provider_now as usize + O_PROVIDER_SEED).unwrap_or(0)
         } else {
             0
         };
-        let seed_match_r9 = lseed != 0 && seed_r9 == lseed;
-        let rp = RENDER_PROVIDER.load(Ordering::Relaxed);
-        let is_live = seed_match_r9 || (rp != 0 && provider_now != 0 && provider_now == rp);
+        let is_live = is_live_match(provider_now, seed_r9);
         // Rule 18's route picker is not handed the match, so every buy notes
         // it for the athlete (`route_fixup`), and whether the editor's rows
         // reach the athlete for their component focus: everyone's under "Apply
@@ -2653,7 +2660,7 @@ unsafe extern "C" fn buy_replace_ctx(saved: *mut u64, rsp_entry: usize) -> u64 {
         }
         // Composition Test bypasses decide_build, and career players can edit
         // their pins after the draft has decided the initial builds.
-        if !own_team_only || is_player {
+        if is_player || (!own_team_only && is_live) {
             let ctx012 = rd_u64(rsp_entry + BUY_ENTRY_CTX) as usize;
             let bptr = rd_u64(athlete + O_ATHLETE_BUILD_PTR) as usize;
             let blen = rd_u64(athlete + O_ATHLETE_BUILD_LEN);
