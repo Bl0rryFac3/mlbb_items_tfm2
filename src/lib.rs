@@ -331,6 +331,7 @@ impl StableServerExtension for NativeTapExtension {
         item_stats::sync_server_items(ctx);
         // And one once its game settings have the mod's match rules.
         utils::match_rules::sync_server(ctx);
+        item_tiers::sync_server(ctx);
         // The patch of the sets the Item Stats tab cannot place by seed: every
         // league's but the player's own.
         item_stats::place_captures(ctx);
@@ -351,6 +352,7 @@ impl StableServerExtension for NativeTapExtension {
         // Or a player's builds, for every player in a multiplayer session.
         if patches::handle_command(ctx, command)
             || jungle_mode::handle_command(ctx, command)
+            || item_tiers::handle_command(ctx, command)
             || multiplayer::handle_command(ctx, command)
         {
             CommandResultV1::Handled
@@ -377,7 +379,7 @@ impl StableServerExtension for NativeTapExtension {
         // the test log.
         patches::server_started(ctx);
         // And its own Item Rules setting, not the last save's.
-        item_tiers::server_started();
+        item_tiers::server_started(ctx);
 
         hook::build_status("training-route", "The legacy Training route override is unavailable on game 0.8.0.".to_owned());
     }

@@ -15,7 +15,7 @@
 
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU8, Ordering};
 
-use mod_api_stable::StableClient;
+use mod_api_stable::{StableClient, StableCommand, StableServerCtx};
 
 use crate::item_catalog::GAME_RADIANTS;
 
@@ -74,6 +74,7 @@ impl Rule {
 
 // The setting's key in the save.
 const SAVE_KEY: &str = "item_rules";
+const SAVE_COMMAND: &str = "mlbb_items.save_item_rules";
 
 // Frames between two looks at the save for the setting.
 const READ_EVERY: u32 = 30;
@@ -92,6 +93,9 @@ static RULE: AtomicU8 = AtomicU8::new(0);
 const NO_CHOICE: u8 = 0;
 static CHOICE: AtomicU8 = AtomicU8::new(NO_CHOICE);
 static WRITTEN: AtomicBool = AtomicBool::new(false);
+// The client and management server each hold a save snapshot. Write the
+// player's choice to both so a later server save retains it.
+static SERVER_CHOICE: AtomicU8 = AtomicU8::new(NO_CHOICE);
 
 // The `rules.` lines of `match-builds.log` when its switch is on: clicks,
 // writes and reads.
@@ -127,10 +131,33 @@ pub(crate) fn choose(rule: Rule) {
 
 // A save's server has started: another save, or this one loaded again. A
 // click that had not reached the last one is not this one's.
-pub(crate) fn server_started() {
+pub(crate) fn server_started(ctx: &StableServerCtx<'_>) {
     CHOICE.store(NO_CHOICE, Ordering::Relaxed);
+    SERVER_CHOICE.store(NO_CHOICE, Ordering::Relaxed);
     WRITTEN.store(false, Ordering::Relaxed);
     ABSENT.store(0, Ordering::Relaxed);
+    let saved = ctx.save_get_string(SAVE_KEY);
+    let rule = saved.as_deref().map_or(Rule::AllRadiants, Rule::from_saved);
+    RULE.store(rule.code(), Ordering::Relaxed);
+}
+
+pub(crate) fn sync_server(ctx: &mut StableServerCtx<'_>) {
+    let pending = SERVER_CHOICE.load(Ordering::Acquire);
+    let Some(code) = pending.checked_sub(1) else {
+        return;
+    };
+    if ctx.save_set_string(SAVE_KEY, Rule::from_code(code).saved()) {
+        let _ = SERVER_CHOICE.compare_exchange(pending, NO_CHOICE, Ordering::AcqRel, Ordering::Relaxed);
+    }
+}
+
+pub(crate) fn handle_command(ctx: &mut StableServerCtx<'_>, command: &StableCommand<'_>) -> bool {
+    if command.command != SAVE_COMMAND {
+        return false;
+    }
+    // The value only comes from the host's local save editor.
+    sync_server(ctx);
+    true
 }
 
 // Counts `frames` more without a setting, and falls back to All Radiants
@@ -154,6 +181,9 @@ pub(crate) fn sync(ctx: &mut StableClient<'_>) {
         absent_for(1);
         return;
     }
+    if !crate::item_stats::save_ready(ctx) {
+        return;
+    }
 
     // The player's click, handed to the save until it takes it.
     let choice = CHOICE.load(Ordering::Relaxed);
@@ -164,6 +194,10 @@ pub(crate) fn sync(ctx: &mut StableClient<'_>) {
         if !WRITTEN.load(Ordering::Relaxed) {
             let taken = ctx.save_set_string(SAVE_KEY, chosen);
             WRITTEN.store(taken, Ordering::Relaxed);
+            if taken {
+                SERVER_CHOICE.store(choice, Ordering::Release);
+                ctx.send_command(SAVE_COMMAND, &[]);
+            }
             log("rules.write", || format!("`{chosen}` taken={taken}"));
         }
     }
