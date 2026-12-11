@@ -557,9 +557,11 @@ unsafe extern "C" fn cap_launcher(saved: *mut u64, _e: usize) -> u64 {
         return 0;
     }
     let rva = retaddr - base;
-    // Both sites belong to the client match transition, which handles the
-    // lineup and spectating. Server workers also call the launcher.
-    const CLIENT_MATCH_RETURNS: [u64; 2] = [0x995be0, 0x99a3e8];
+    // The 0.8.0 client match transitions have the same arguments as the
+    // 0.7.4 sites but moved with the launcher. Background workers use
+    // different callers.
+    const CLIENT_MATCH_RETURNS: [u64; 2] = [0xbc9776, 0xbce617];
+    crate::own_team_log::line(|| format!("launch: seed={seed} caller={rva:#x}"));
     if CLIENT_MATCH_RETURNS.contains(&rva) && seed != 0 {
         let prev = LIVE_SEED.swap(seed, Ordering::Relaxed);
         if prev != seed {
@@ -722,21 +724,20 @@ unsafe extern "C" fn cap_spawn(saved: *mut u64, _e: usize) -> u64 {
         let seed = safe_read_u64(provider as usize + O_PROVIDER_SEED).unwrap_or(0);
         let training = crate::build_config::is_test_match(seed);
         let own_team_only = crate::build_config::own_team_only_enabled();
-        if !training && !own_team_only && !is_live_match(provider, seed) {
+        let shared_pins_only = !training && !own_team_only && !is_live_match(provider, seed);
+        // The server may construct the same set before the client requests
+        // its viewer. Apply explicit shared pins in either copy, with a
+        // cheap exit when there are no saved item targets.
+        if shared_pins_only && !crate::build_config::any_item_pins() {
             return;
         }
         let _jungle = crate::jungle_mode::scope(seed);
         // (2) The champion.
-        if !readable(athlete, ATHLETE_COPY_SIZE) {
+        let mut name = [0; CHAMP_NAME_MAX];
+        let Some(len) = athlete_champion(athlete, &mut name) else {
             return;
-        }
-        let cptr = rd_u64(athlete + O_ATHLETE_CHAMP_PTR) as usize;
-        let clen = rd_u64(athlete + O_ATHLETE_CHAMP_LEN) as usize;
-        if cptr < 0x10000 || clen == 0 || clen > 48 || !readable(cptr, clen) {
-            return;
-        }
-        let champ_cow =
-            String::from_utf8_lossy(std::slice::from_raw_parts(cptr as *const u8, clen));
+        };
+        let champ_cow = String::from_utf8_lossy(&name[..len]);
         let champ: &str = champ_cow.as_ref();
         // Before any pin is looked up: the lane every lookup below resolves in,
         // and (3) whose builds they read, by athlete id in my roster (in
@@ -744,7 +745,12 @@ unsafe extern "C" fn cap_spawn(saved: *mut u64, _e: usize) -> u64 {
         // membership is the only test.
         crate::build_config::set_athlete_lane(athlete_lane(athlete));
         let (owner, _owner_scope) = take_pin_owner(athlete);
-        if !crate::build_config::has_pins(champ) {
+        let has_pins = if shared_pins_only {
+            crate::build_config::has_item_pins(champ)
+        } else {
+            crate::build_config::has_pins(champ)
+        };
+        if !has_pins {
             return;
         }
         crate::own_team_log::line(|| {
@@ -1820,10 +1826,15 @@ unsafe fn repair_automatic_duplicates(
     slots: &mut [u64],
     owned: usize,
     picked: u64,
+    designate: bool,
 ) {
-    let pins = (0..slots.len()).map(|slot| {
-        slot_n_catalog_index(champion, slot as u8, |key| scan_idx_cached(ctx, key))
-    }).collect::<Vec<_>>();
+    let pins = if designate {
+        (0..slots.len())
+            .map(|slot| slot_n_catalog_index(champion, slot as u8, |key| scan_idx_cached(ctx, key)))
+            .collect::<Vec<_>>()
+    } else {
+        vec![None; slots.len()]
+    };
     for slot in owned..slots.len() {
         let index = slots[slot];
         if picked & (1 << slot) != 0 || pins[slot] == Some(index) {
@@ -1839,6 +1850,10 @@ unsafe fn repair_automatic_duplicates(
         taken.push(index);
         if let Some(replacement) = extra_slot_pick(ctx, buyer, champion, slot, &taken, false) {
             slots[slot] = replacement;
+            crate::own_team_log::line(|| format!(
+                "repair: seed={} {champion} slot={slot} target={index} replacement={replacement}",
+                buyer.seed,
+            ));
         }
     }
 }
@@ -2813,9 +2828,12 @@ unsafe extern "C" fn buy_replace_ctx(saved: *mut u64, rsp_entry: usize) -> u64 {
                     slots.iter().enumerate().skip(owned as usize)
                         .any(|(slot, index)| slots[..slot].contains(index))
                 };
-                if is_training || ((is_live || is_player) && designate && repeated_target()) {
+                // Every simulation grows the native route before its first
+                // purchase. Clean up its automatic repeats then so the
+                // server and viewer do not start with different targets.
+                if is_training || ((grow || is_live || is_player) && repeated_target()) {
                     repair_automatic_duplicates(ctx, Buyer { athlete, seed: seed_r9 },
-                        champ, &mut slots, owned as usize, picked);
+                        champ, &mut slots, owned as usize, picked, designate);
                     for (si, &index) in slots.iter().enumerate().skip(owned as usize) {
                         if rd_u64(ptr + si * 8) != index && writable(ptr + si * 8, 8) {
                             wr_u64(ptr + si * 8, index);

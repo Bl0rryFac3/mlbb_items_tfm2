@@ -616,6 +616,7 @@ impl PinSnapshot {
 // ([`load_cached`]), since that detour runs per buy decision and must never
 // touch the disk.
 static PINS: Mutex<Option<Arc<PinSnapshot>>> = Mutex::new(None);
+static ANY_ITEM_PINS: AtomicBool = AtomicBool::new(false);
 
 // Publishes the builds for the buy detour; an empty config publishes nothing,
 // so removed builds stop applying.
@@ -623,6 +624,7 @@ fn publish_pins(config: &BuildConfig) {
     let snapshot = PinSnapshot::of(config);
     ANY_FOCUS.store(snapshot.any_focus(), Ordering::Relaxed);
     if let Ok(mut pins) = PINS.lock() {
+        ANY_ITEM_PINS.store(snapshot.by_key.values().flatten().any(Option::is_some), Ordering::Release);
         *pins = Some(Arc::new(snapshot));
     }
     PINS_GENERATION.fetch_add(1, Ordering::Relaxed);
@@ -733,6 +735,17 @@ fn pins() -> Option<Arc<PinSnapshot>> {
         PinOwner::Own => PINS.lock().ok()?.clone(),
         PinOwner::Player(team) => crate::multiplayer::pins_of(team),
     }
+}
+
+pub(crate) fn any_item_pins() -> bool {
+    ANY_ITEM_PINS.load(Ordering::Acquire)
+}
+
+pub(crate) fn has_item_pins(champion: &str) -> bool {
+    let (role, known) = lane_for_champion(champion);
+    pins().and_then(|pins| {
+        pin_entry(&pins, champion, role, known).map(|build| build.iter().any(Option::is_some))
+    }).unwrap_or(false)
 }
 
 // Whether this champion has any pin in the role it is played (from
