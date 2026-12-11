@@ -4162,6 +4162,7 @@ impl StableExtension for StrategyPicker {
         build_config::sync_settings(ctx);
         crate::jungle_mode::sync(ctx);
         crate::shop_mode::sync_client(ctx);
+        crate::purchase_timeline::sync_client(ctx);
 
         // The save's item balance patches: state, due checks, and patched
         // numbers in any item tooltip up, after the save is read. One atomic

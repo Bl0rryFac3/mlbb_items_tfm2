@@ -5,14 +5,13 @@ use std::{
     collections::{HashMap, VecDeque},
     sync::{Arc, Mutex, OnceLock, atomic::{AtomicU64, AtomicUsize, Ordering}},
 };
-use mod_api_stable::{SimOriginKindV1, SimOriginV1, StableClient, StableCommand, StableServerCtx, StableSim};
+use mod_api_stable::{SimOriginKindV1, SimOriginV1, StableClient, StableServerCtx, StableSim};
 use serde::{Deserialize, Serialize};
 
 const MAX_CONTEXTS: usize = 12;
 const MAX_COMPLETED: usize = 96;
 const MAX_PURCHASES: usize = 512;
 const KEY_PREFIX: &str = "mlbb_purchase_timeline_v1_";
-const SAVE_COMMAND: &str = "mlbb_items.save_purchases";
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Purchase {
@@ -51,7 +50,7 @@ thread_local! {
 struct Results {
     complete: HashMap<u64, Arc<Timeline>>,
     order: VecDeque<u64>,
-    save: VecDeque<u64>,
+    save: VecDeque<Arc<Timeline>>,
 }
 
 static RESULTS: Mutex<Option<Results>> = Mutex::new(None);
@@ -188,10 +187,11 @@ pub(crate) fn tick(sim: &StableSim<'_>) {
             let _ = writeln!(file, "{}", serde_json::to_string(&timeline).unwrap_or_default());
         }
     }
-    results.complete.insert(seed, Arc::new(timeline));
+    let timeline = Arc::new(timeline);
+    results.complete.insert(seed, Arc::clone(&timeline));
     results.order.push_back(seed);
     if authoritative {
-        results.save.push_back(seed);
+        results.save.push_back(timeline);
     }
     if results.order.len() > MAX_COMPLETED {
         if let Some(old) = results.order.pop_front() {
@@ -210,13 +210,8 @@ pub(crate) fn for_result(ctx: &mut StableClient<'_>, seed: u64) -> Option<Arc<Ti
     let mut lock = RESULTS.lock().ok()?;
     let results = lock.as_mut()?;
     let timeline = results.complete.get(&seed)?.clone();
-    let queued = !results.save.contains(&seed);
-    if queued {
-        results.save.push_back(seed);
-    }
-    drop(lock);
-    if queued {
-        ctx.send_command(SAVE_COMMAND, &[]);
+    if !results.save.iter().any(|pending| pending.seed == seed) {
+        results.save.push_back(Arc::clone(&timeline));
     }
     trace(|| format!("view seed={seed} purchases={}", timeline.purchases.len()));
     Some(timeline)
@@ -230,29 +225,22 @@ pub(crate) fn server_started(_: &StableServerCtx<'_>) {
     RUNNING.with(|slot| slot.borrow_mut().clear());
 }
 
-pub(crate) fn handle_command(ctx: &mut StableServerCtx<'_>, command: &StableCommand<'_>) -> bool {
-    if command.command != SAVE_COMMAND { return false; }
-    sync_server(ctx);
-    true
-}
-
-pub(crate) fn sync_server(ctx: &mut StableServerCtx<'_>) {
+pub(crate) fn sync_client(ctx: &mut StableClient<'_>) {
+    // The career file takes its mod snapshot from the client namespace.
+    if !ctx.save_can_write() || !crate::item_stats::save_ready(ctx) {
+        return;
+    }
     let pending = RESULTS.lock().ok().and_then(|lock| {
-        let results = lock.as_ref()?;
-        let seed = *results.save.front()?;
-        Some((seed, results.complete.get(&seed).cloned()))
+        lock.as_ref()?.save.front().cloned()
     });
-    let Some((seed, timeline)) = pending else { return };
-    let save_key = key(seed);
-    let done = match timeline {
-        Some(timeline) => ctx.save_contains_key(&save_key) || serde_json::to_vec(timeline.as_ref())
-            .is_ok_and(|bytes| ctx.save_set_bytes(&save_key, &bytes)),
-        None => true,
-    };
+    let Some(timeline) = pending else { return };
+    let save_key = key(timeline.seed);
+    let done = ctx.save_contains_key(&save_key)
+        || serde_json::to_vec(timeline.as_ref()).is_ok_and(|bytes| ctx.save_set_bytes(&save_key, &bytes));
     if done {
         if let Ok(mut lock) = RESULTS.lock() {
             if let Some(results) = lock.as_mut() {
-                if results.save.front() == Some(&seed) {
+                if results.save.front().is_some_and(|front| Arc::ptr_eq(front, &timeline)) {
                     results.save.pop_front();
                 }
             }

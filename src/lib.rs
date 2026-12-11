@@ -335,7 +335,6 @@ impl StableServerExtension for NativeTapExtension {
         utils::match_rules::sync_server(ctx);
         item_tiers::sync_server(ctx);
         shop_mode::sync_server(ctx);
-        purchase_timeline::sync_server(ctx);
         // The patch of the sets the Item Stats tab cannot place by seed: every
         // league's but the player's own.
         item_stats::place_captures(ctx);
@@ -357,7 +356,6 @@ impl StableServerExtension for NativeTapExtension {
         if patches::handle_command(ctx, command)
             || jungle_mode::handle_command(ctx, command)
             || shop_mode::handle_command(ctx, command)
-            || purchase_timeline::handle_command(ctx, command)
             || item_tiers::handle_command(ctx, command)
             || multiplayer::handle_command(ctx, command)
         {
