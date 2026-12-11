@@ -255,6 +255,33 @@ impl MlbbItem {
         }
         rules::unique(ctx, entity, &self.key(), &mut self.instance)
     }
+    const SDK_IMMORTAL_GUARD: &'static str = "mlbb_sdk_immortal_guard";
+
+    fn sdk_immortal_guard(ctx: &StableSim<'_>, entity: usize) -> Option<BuffV1> {
+        let hero = ctx.get_entity(entity)?;
+        (0..hero.buff_count())
+            .filter_map(|index| hero.buff_at(index))
+            .find(|buff| buff.name() == Self::SDK_IMMORTAL_GUARD)
+    }
+
+    fn arm_sdk_immortal_guard(&self, ctx: &mut StableSim<'_>, entity: usize) {
+        if ctx.tick() >= self.ready
+            && !crate::tactics::heal_shield::landing_installed()
+            && !rules::immortal_recovery_pending(ctx, entity)
+            && Self::sdk_immortal_guard(ctx, entity).is_none_or(|buff| buff.duration_tick <= 1)
+        {
+            ctx.entity_stack_buff(
+                entity,
+                &BuffV1 {
+                    undying: true,
+                    ..BuffV1::timed(Self::SDK_IMMORTAL_GUARD, 4)
+                },
+                1,
+                true,
+            );
+        }
+    }
+
     fn update_immortality(&mut self, ctx: &mut StableSim<'_>, id: usize, available: bool) {
         let now = ctx.tick();
         if let Some(mut recovery) = rules::immortal_recovery(ctx, id) {
@@ -298,6 +325,9 @@ impl MlbbItem {
         }
 
         visuals::keep_aura(ctx, id, visuals::IMMORTALITY_READY, false, &mut self.next_aura_refresh);
+        if !crate::tactics::heal_shield::landing_installed() {
+            ctx.entity_remove_buff(id, Self::SDK_IMMORTAL_GUARD);
+        }
         self.start_cooldown(ctx, id, self.tune("cooldown", 210.));
         let duration = self.tune("recovery_time", 2.5);
         let banished = ctx.entity_banish(
@@ -1217,6 +1247,21 @@ impl StableItem for MlbbItem {
         }) else {
             return;
         };
+        if self.spec.key == "immortality"
+            && !crate::tactics::heal_shield::landing_installed()
+            && Self::sdk_immortal_guard(ctx, entity).is_some()
+        {
+            // The 0.8.0 host supplies resolved damage before the HP and shield
+            // debit. A hit leaving exactly one HP must leave the item ready.
+            let shield = if at == AttackTypeV1::DotIgnoreShield {
+                0
+            } else {
+                ctx.get_entity(entity).map_or(0, |hero| hero.shield())
+            };
+            rules::note_immortal_hit(
+                crate::heal_shield_power::game_of(ctx), entity, ctx.tick(), hp, shield, damage,
+            );
+        }
         match self.spec.key.as_str() {
             "beast_killer" if at!=AttackTypeV1::Item && hp>0 && crate::role_gear::jungle_item_active(ctx,entity,&self.key()) => {
                 self.count=self.count.saturating_add(damage);
@@ -1415,7 +1460,8 @@ impl StableItem for MlbbItem {
             return;
         }
         if hp > 0 && self.spec.key == "immortality" {
-            self.update_immortality(ctx, id, crate::tactics::heal_shield::landing_installed());
+            self.update_immortality(ctx, id, true);
+            self.arm_sdk_immortal_guard(ctx, id);
         }
         let preset = passive_presets::equipped(&self.spec.key);
         if hp > 0 {

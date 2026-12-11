@@ -1,8 +1,8 @@
-# MLBB Items v1.9.0-rc.1
+# MLBB Items v1.9.0-rc.2
 
 MLBB Items brings Mobile Legends equipment to **Teamfight Manager 2 v0.8.0** on Windows. Plan six-slot builds, adjust item stats and passives, and choose how junglers gear up in your career.
 
-**Test build for 0.8.0.** Use a copy of your career. Training can ignore saved pins and use Classic Jungle even when the career uses Boots + Retribution. Immortality’s lethal-hit protection, Blood Wings’ shield and item penetration are disabled in this candidate.
+**Test build for 0.8.0.** Use a copy of your career. This candidate restores saved Training builds, Immortality, Blood Wings and flat and scaling item penetration.
 
 ## In Teamfight Manager 2 v0.8.0
 
@@ -10,11 +10,11 @@ Statistics puts Item Stats after Power, followed by Build Stats. The Training su
 
 ![Build Stats in a copied career on 0.8.0](docs/screenshots/v080-build-stats.png)
 
-![Equipment on both teams after a 5v5 Composition Test](docs/screenshots/v080-training-result.png)
+![Equipment on both teams after a 5v5 Composition Test](docs/screenshots/v080-rc2-training-result.png)
 
 ## Install or update
 
-1. Download `MLBB_Items_TFM2_0.8.0_v1.9.0-rc.1_Windows.zip` from the GitHub release.
+1. Download `MLBB_Items_TFM2_0.8.0_v1.9.0-rc.2_Windows.zip` from the GitHub release.
 2. Close the game and back up your save and any MLBB Items presets you want to keep.
 3. Move your old `mlbb_items` folder out of `mods`, then extract the ZIP so you have `mods/mlbb_items/mod.mod_info`.
 4. Start the game, disable Riot Items, enable **MLBB Items**, and restart. If items are missing when you open a career, save it, return to the title screen, and load it again. The **Mods** column should show **Match**.

@@ -2103,7 +2103,7 @@ fn sync_window(ctx: &mut StableClient<'_>, dialog: Option<&str>, frame: u32) {
             "scorer_has_mlbb_items": scorer_has_mlbb_items,
             "scorer_item_count": scorer_item_count,
             "landing_hook": crate::tactics::heal_shield::landing_installed(),
-            "shield_hook": crate::tactics::heal_shield::sdk_shield_installed(),
+            "shield_hook": crate::tactics::heal_shield::owned_shield_supported(),
             "penetration_hook": crate::tactics::heal_shield::penetration_installed(),
         });
         let file = crate::config::mod_dir().join("mlbb-diagnostics.json");

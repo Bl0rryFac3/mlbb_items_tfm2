@@ -1,6 +1,6 @@
 # Teamfight Manager 2 v0.8.0 test report
 
-Compared MLBB Items v1.8.0 against Shiro’s Riot Items tags 1.1.0 and 1.1.1. The supplied Windows executable displayed 0.8.0 under Wine. Its SHA-256 is `7aa5b1308f7527b7de09196ef351a5552546084d93130f5af46eb0f6f779c794`. This candidate uses Stable SDK ABI 13. The Full Source archive includes the stable crate from BoDUD/TFM2-League-Heroes commit `39dfdaafce56f25691f5105b544a4d4d72496595`. See BUILD.md for the compiler and legacy SDK.
+Compared MLBB Items v1.8.0 against Shiro’s Riot Items tags 1.1.0 and 1.1.1. The supplied Windows executable displayed 0.8.0 under Wine. Its SHA-256 is `7aa5b1308f7527b7de09196ef351a5552546084d93130f5af46eb0f6f779c794`. This candidate uses Stable SDK ABI 13. The Full Source archive includes the stable crate from BoDUD/TFM2-League-Heroes commit `39dfdaafce56f25691f5105b544a4d4d72496595`. See BUILD.md for the compiler and legacy SDK. The first table records RC1. The RC2 results follow the diagnostics below.
 
 | Area | Change and evidence | Remaining check |
 |---|---|---|
@@ -48,8 +48,43 @@ The first purchase-path revision sent confirmed Training matches through the exi
 
 ![Quick Simulation after applying later saved pins and replacing automatic duplicates](screenshots/v080-followup-pins-result.png)
 
-ABI 13 reports damage after landing and exposes combined shield HP. It provides no lethal-hit interception or handle to inspect or remove a specific shield layer. Riot Items’ Guardian Angel uses an undying buff and checks for one HP, which fails MLBB Immortality’s existing rule that naturally reaching one HP must leave its cooldown available. The item attack callback also lacks the host’s full mitigation context for flat and target-scaled penetration. These three mechanics still need a compatible implementation and live checks.
+ABI 13 has no documented lethal-hit interception or handles for monitoring an individual shield. Riot Items’ Guardian Angel uses an undying buff and checks for one HP, which fails MLBB Immortality’s existing rule that naturally reaching one HP should leave its cooldown available. The item attack callback does not supply the complete host mitigation context for flat and target-scaled penetration.
 
 A second revision recognized the complete Composition Test lineup during spawn. The matching 5v5 quick simulation started in Retribution at tick zero. Both junglers bought Boots on the first tick, then upgraded to their configured Wizard Boots and Boots of Tranquility. Ice Mage and Magic Knight bought their opposite Soul Scroll and Disaster Truncheon pins in the requested order. Cavalry bought the first five pinned items and ended with a component in slot six. No final inventory repeated a Mythical key. The result screen and replay both opened. Checks for other pin combinations, forced-role rule interactions, and the three passive regressions are still open.
 
 ![Training results with saved first-slot and later pins applied](screenshots/v080-startup-pins-result.png)
+
+
+## Combat SDK diagnostic
+
+A disposable 0.8.0 Training fixture queued typed damage and then read the outcome on later ticks. In this runtime, the item’s incoming damage callback received the resolved damage amount while the entity still exposed pre-hit HP and shield. For example, a physical callback saw 42 damage at 300 HP and the next snapshot showed 258 HP. With two shields totaling 80, the callback saw 55 damage and the next snapshot showed 25 shield HP. The SDK readback exposed the combined value.
+
+An isolated Immortality prototype used this callback with the SDK's undying buff. At tick 200, a forced 286-damage hit at 100 HP activated stasis. At tick 350 the prototype reported successful HP and shield recovery. This diagnostic build also logged natural activations. The changes are in a local test worktree. Blood Wings and item penetration still need complete compatible implementations and live regression checks.
+
+The first calibrated boundary run left the carrier alive and targetable at 1 HP after taking 99 damage, then lost the carrier on the following lethal hit when the timed guard was absent. A follow-up prototype refreshed the same buff in place through the SDK. Mythical Immortality stayed ready and Cavalry was targetable after the 99-damage packet at tick 182. The 100-damage packet at tick 195 triggered stasis at 100 HP. Recovery occurred at tick 345, 150 ticks after activation. At tick 353 Cavalry was targetable with 212 HP and 75 shield HP. Both damage amounts were calibrated by the diagnostic build.
+
+Training Quick Simulation completed after 29,784 ticks. Watch Replay opened from the result and reproduced both calibrated hit outcomes. The test used a disposable career, a pinned Mythical Immortality and extra gold to buy it early. It did not measure a performance change.
+
+With No Mythicals selected, Cavalry bought Base Immortality and reproduced the two calibrated outcomes and recovery values. During the resulting cooldown, a shield-bypassing attack at 50 HP and 250 shield removed the champion from the simulation without a second revive. That Quick Simulation finished after 55,906 ticks. A shield-bypassing lethal hit while the item is ready, cooldown expiry, item removal, and normal career combat still require live regression coverage.
+
+The clean DLL also completed a fresh Training simulation with the combat fixture removed. The run logged a natural lethal hit at 122 HP, followed by Immortality stasis and successful HP and shield recovery 150 ticks later. Those were ordinary game-generated combat events in Training. No fixture damage, healing, or starting gold was applied.
+
+The Blood Wings check established that the SDK can read combined shield HP and add a new layer. The 0.8.0 SDK cannot address the individual Guard layer for decay, recharge, or removal through those methods. Clearing shields would also clear allied and skill shields. The penetration diagnostic confirmed editable outgoing and resolved incoming damage callbacks. Neither provides the complete per-packet armor or magic-resist mitigation context required to verify the original flat and target-scaled bonuses.
+
+A follow-up compared queued 100-point attacks in Training against the same 161 armor and 115 magic resistance. With no diagnostic buff, physical damage removed 46 HP and magic damage removed 56 HP. With a native 50% penetration buff on the attacker, the hits removed 67 and 77 HP respectively. The public buff readback exposed those configured percentages. These values verify that the game's percentage fields work on 0.8.0. They do not verify the mod's flat or target-scaled penetration.
+
+## RC2 five-fix run
+
+The 0.8.0 port now uses the game's updated damage resolver and shield layer layout. The integration checks the executable signatures before enabling those paths. The shield is created through the SDK, and Guard recharge modifies only the layer identified as its own.
+
+| Check | Observed in Training under Wine |
+|---|---|
+| Saved pins | Eight specified build sequences matched their final inventories, including both junglers' boot upgrades and the reversed Soul Scroll and Disaster Truncheon order for the two mids. |
+| Duplicate Mythicals | None of the ten final inventories repeated a Mythical key. |
+| Immortality | Base Immortality entered stasis after a lethal hit at 100 HP. The champion later returned with 212 HP and a 75-point shield. The earlier calibrated run covered the one-HP boundary, cooldown and Mythical version. |
+| Blood Wings | The initial Guard was 330. A separate 70-point shield raised the total to 400 and expired normally. After Guard took 124 damage, its own layer recharged from 206 to 330 with the separate 70-point shield still present. Breaking Guard granted 50% movement speed briefly. The recharged Mythical version showed 435 shield HP and the 10% shielded movement bonus. |
+| Flat and scaling penetration | In controlled hits, Hunter Strike increased physical damage from 130 to 136 and Genius Wand increased magic damage from 152 to 157. Malefic Roar increased physical damage from 130 to 172 and Divine Glaive increased magic damage from 152 to 213. Against higher defenses with 50% native penetration already active, both scaling effects still raised the damage and matched the observed HP loss. |
+
+The run used a disposable career and granted starting gold to buy the pinned items early. Quick Simulation ended after 27,201 ticks. A separate run with the fixture disabled also reached the Training result screen. These checks cover the five requested fixes. Multiplayer, long-term career play, and performance against the previous release remain outside this test.
+
+![RC2 results after testing the five fixes in Composition Test](screenshots/v080-rc2-training-result.png)

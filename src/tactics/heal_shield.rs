@@ -53,11 +53,16 @@ const SHIELD_PROLOGUE: [u8; 13] = [
     0x55, 0x56, 0x57, 0x53, 0x48, 0x83, 0xec, 0x48, 0x48, 0x8d, 0x6c, 0x24, 0x40,
 ];
 
-// Verified from the 0.7.4 executable's SimVtableV1 slot 72,
-// in the table at RVA 0x4385b90. It directly pushes a shield layer, bypassing SHIELD_RVA.
-const SDK_SHIELD_RVA: usize = 0x3510100; // TFM2 0.7.4.
-const SDK_SHIELD_PROLOGUE: [u8; 12] = [
-    0x55, 0x56, 0x57, 0x48, 0x83, 0xec, 0x60, 0x48, 0x8d, 0x6c, 0x24, 0x60,
+// 0.8.0 SDK add-shield slot 72 and its native layer insertion. The SDK
+// already owns shield creation; Guard only needs access to its tagged layer.
+const SDK_SHIELD_RVA: usize = 0x3c258c0;
+const SDK_SHIELD_PROLOGUE: [u8; 17] = [
+    0x55, 0x41, 0x57, 0x41, 0x56, 0x56, 0x57, 0x53, 0x48, 0x83, 0xec, 0x78,
+    0x48, 0x8d, 0x6c, 0x24, 0x70,
+];
+const SDK_SHIELD_LAYOUT_RVA: usize = 0x3c259b5;
+const SDK_SHIELD_LAYOUT_SIGNATURE: [u8; 14] = [
+    0x48, 0x8b, 0xb0, 0xc8, 0x02, 0x00, 0x00, 0x48, 0x3b, 0xb0, 0xb8, 0x02, 0x00, 0x00,
 ];
 
 // Entity::apply_damage in the supplied 0.7.4 PE: called at 0x19e5528
@@ -65,19 +70,19 @@ const SDK_SHIELD_PROLOGUE: [u8; 12] = [
 const LANDING_RVA: usize = 0x1be1110; // TFM2 0.7.4.
 const LANDING_PROLOGUE: [u8; 12] = HEAL_PROLOGUE;
 
-// Verified five-argument integer resolver: (attacker, target, amount, DamageType,
-// AttackType) -> mitigated amount. Keep the original calculation, then adjust
-// its defense denominator once for MLBB's separate flat/unique penetration.
-const MITIGATION_RVA: usize = 0x1cfcfb0; // The copy called by the live damage routine at 0x19e47c0.
-const MITIGATION_PROLOGUE: [u8; 13] = [
-    0x48, 0x83, 0xec, 0x28, 0x49, 0x89, 0xd2, 0x8b, 0x44, 0x24, 0x50, 0x85, 0xc0,
+// 0.8.0's resolver takes the attack type in R9, the damage type as the
+// fifth argument, and a boolean sixth argument. Preserve all three.
+const MITIGATION_RVA: usize = 0x2191090;
+const MITIGATION_PROLOGUE: [u8; 15] = [
+    0x56, 0x57, 0x53, 0x48, 0x83, 0xec, 0x20, 0x49, 0x89, 0xd2, 0x0f, 0xb6, 0x5c, 0x24, 0x68,
 ];
+
 static MITIGATION_TRAMP: AtomicU64 = AtomicU64::new(0);
 static MITIGATION_INSTALLED: AtomicU64 = AtomicU64::new(0);
 pub(crate) fn penetration_installed() -> bool {
     MITIGATION_INSTALLED.load(Ordering::Acquire) == 1
 }
-unsafe extern "C" fn cap_mitigation(saved: *mut u64, _entry_rsp: usize) -> u64 {
+unsafe extern "C" fn cap_mitigation(saved: *mut u64, entry_rsp: usize) -> u64 {
     if saved.is_null() {
         return 0;
     }
@@ -89,13 +94,15 @@ unsafe extern "C" fn cap_mitigation(saved: *mut u64, _entry_rsp: usize) -> u64 {
     if recipient_of(game, attacker).is_none() || recipient_of(game, target).is_none() {
         return 0;
     }
-    let kind = *saved.add(3) as u32;
+    let Some(kind) = read(entry_rsp + 40).map(|value| value as u32) else {
+        return 0;
+    };
     let (defence_offset, pen_offset) = match kind {
-        0 => (0x628, 0x410),
-        1 => (0x630, 0x418),
+        0 => (0x6b0, 0x488),
+        1 => (0x6b8, 0x490),
         _ => return 0,
     };
-    let Some(token) = read(attacker + 0x5b8) else {
+    let Some(token) = read(attacker + O_ENTITY_ID) else {
         return 0;
     };
     let Some(defence) = read(target + defence_offset) else {
@@ -113,20 +120,18 @@ unsafe extern "C" fn cap_mitigation(saved: *mut u64, _entry_rsp: usize) -> u64 {
     if original == 0 {
         return 0;
     }
-    let Some(attack_type) = read((*saved.add(4) as usize).saturating_add(40)) else {
+    let Some(flag) = read(entry_rsp + 48).map(|value| value as u8) else {
         return 0;
     };
-    type Resolver = unsafe extern "C" fn(usize, usize, usize, u32, u32) -> usize;
+    type Resolver = unsafe extern "C" fn(usize, usize, usize, u32, u32, u8) -> usize;
     let original: Resolver = std::mem::transmute(original);
-    let result = original(
-        attacker,
-        target,
-        *saved.add(2) as usize,
-        kind,
-        attack_type as u32,
-    );
-    // install_replace_buy's HANDLED path restores RAX from saved slot 6.
-    *saved.add(6) = (result as f64 * multiplier).round() as u64;
+    let result = original(attacker, target, *saved.add(2) as usize, *saved.add(3) as u32, kind, flag);
+    let adjusted = (result as f64 * multiplier).round() as usize;
+    crate::retribution::trace(|| format!(
+        "penetration attacker={token} kind={kind} defense={defence} native={percent} original={result} adjusted={adjusted}"
+    ));
+    // The handled path restores RAX from saved slot 6.
+    *saved.add(6) = adjusted as u64;
     1
 }
 
@@ -147,7 +152,7 @@ fn install_penetration() {
             {
                 return Err("penetration resolver signature mismatch");
             }
-            // This trampoline preserves RAX and the TEST flags across its jump back.
+            // Replay the displaced instructions before returning to the resolver.
             let stub = super::VirtualAlloc(0, 64, 0x3000, 0x40);
             if stub == 0 {
                 return Err("VirtualAlloc");
@@ -172,18 +177,29 @@ fn install_penetration() {
 }
 
 pub(crate) fn entity_token(game: usize, entity: usize) -> Option<usize> {
-    unsafe {
-        let units = read(game.checked_add(O_GAME_ENTITIES)?)?;
-        let count = read(game.checked_add(O_GAME_ENTITY_COUNT)?)?;
-        if entity >= count || count > 65536 {
-            return None;
-        }
-        read(
-            units
-                .checked_add(entity.checked_mul(ENTITY_SIZE)?)?
-                .checked_add(0x5b8)?,
-        )
+    // The native sustain hook is disabled on 0.8.0. Its old source-token
+    // mapping is kept for the dormant landing path.
+    unsafe { read(native_unit(game, entity)? + 0x5b8) }
+}
+
+unsafe fn native_unit(game: usize, entity: usize) -> Option<usize> {
+    let count = read(game.checked_add(O_GAME_ENTITY_COUNT)?)?;
+    let index_count = read(game.checked_add(O_GAME_ENTITY_INDEX_COUNT)?)?;
+    if entity >= index_count || count > 65536 {
+        return None;
     }
+    let indices = read(game.checked_add(O_GAME_ENTITY_INDICES)?)?;
+    let index_address = indices.checked_add(entity.checked_mul(4)?)?;
+    if !super::readable(index_address, 4) {
+        return None;
+    }
+    let index = std::ptr::read_unaligned(index_address as *const u32) as usize;
+    if index >= count {
+        return None;
+    }
+    let units = read(game.checked_add(O_GAME_ENTITIES)?)?;
+    let unit = units.checked_add(index.checked_mul(ENTITY_SIZE)?)?;
+    (read(unit.checked_add(O_ENTITY_ID)?)? == entity).then_some(unit)
 }
 
 unsafe fn recipient_of(game: usize, unit: usize) -> Option<usize> {
@@ -284,8 +300,8 @@ pub(crate) fn landing_installed() -> bool {
     LANDING_INSTALLED.load(Ordering::Relaxed) == 1
 }
 
-pub(crate) fn sdk_shield_installed() -> bool {
-    SDK_SHIELD_INSTALLED.load(Ordering::Relaxed) == 1
+pub(crate) fn owned_shield_supported() -> bool {
+    OWNED_SHIELD_LAYOUT.load(Ordering::Acquire) == 1
 }
 
 // A persistent SDK shield uses a reserved remaining-duration namespace. The
@@ -296,13 +312,13 @@ pub(crate) const BLOOD_SHIELD_DURATION: usize = 0x4d4c4242_ffff_ffff;
 const BLOOD_SHIELD_MASK: usize = 0xffff_ffff_0000_0000;
 
 pub(crate) fn blood_shield(game: usize, entity: usize, clear: bool) -> Option<usize> {
-    if !sdk_shield_installed() {
+    if !owned_shield_supported() {
         return None;
     }
     unsafe { blood_shield_layers(game, entity, clear.then_some(0)).map(|(amount, _)| amount) }
 }
 pub(crate) fn refill_blood_shield(game: usize, entity: usize, raw: usize) -> Option<bool> {
-    if !sdk_shield_installed() {
+    if !owned_shield_supported() {
         return None;
     }
     let amount = crate::mlbb::rules::recipient_gain(game, entity, raw, true);
@@ -313,22 +329,17 @@ unsafe fn blood_shield_layers(
     entity: usize,
     replace: Option<usize>,
 ) -> Option<(usize, usize)> {
-    let units = read(game.checked_add(O_GAME_ENTITIES)?)?;
-    let count = read(game.checked_add(O_GAME_ENTITY_COUNT)?)?;
-    if entity >= count || count > 65536 {
-        return None;
-    }
-    let unit = units.checked_add(entity.checked_mul(ENTITY_SIZE)?)?;
-    let cap = read(unit.checked_add(0x258)?)?;
-    let layers = read(unit.checked_add(0x260)?)?;
-    let len = read(unit.checked_add(0x268)?)?;
+    let unit = native_unit(game, entity)?;
+    let cap = read(unit.checked_add(0x2b8)?)?;
+    let layers = read(unit.checked_add(0x2c0)?)?;
+    let len = read(unit.checked_add(0x2c8)?)?;
     if len > cap || len > 1024 {
         return None;
     }
     let mut total = 0usize;
     let mut found = 0usize;
     for i in 0..len {
-        let layer = layers.checked_add(i.checked_mul(0x38)?)?;
+        let layer = layers.checked_add(i.checked_mul(0x40)?)?;
         let duration = read(layer.checked_add(0x30)?)?;
         // SDK shields have neither a native owner nor break-effect records.
         if duration & BLOOD_SHIELD_MASK != BLOOD_SHIELD_DURATION & BLOOD_SHIELD_MASK
@@ -354,23 +365,6 @@ unsafe fn blood_shield_layers(
         found += 1;
     }
     Some((total, found))
-}
-
-unsafe extern "C" fn cap_sdk_shield(saved: *mut u64, _e: usize) -> u64 {
-    if saved.is_null() {
-        return 0;
-    }
-    let state = *saved.add(SAVED_RCX) as usize;
-    let encoded = *saved.add(SAVED_RDX) as usize;
-    if state == 0 || encoded == 0 {
-        return 0;
-    }
-    if let Some(game) = read(state) {
-        let amount = saved.add(2); // R8: amount; R9: duration.
-        *amount =
-            crate::mlbb::rules::recipient_gain(game, encoded - 1, *amount as usize, true) as u64;
-    }
-    0
 }
 
 // Where the capture stub saved the entry state ([`install_detour_generic`]):
@@ -405,6 +399,9 @@ const VAMP_RETURN_RVA: usize = 0x1bcd19c; // 0.8.0: the damage fn 0x1bcbc90 +0x1
 const O_GAME_ENTITIES: usize = 0x800;
 const O_GAME_ENTITY_COUNT: usize = 0x808;
 const ENTITY_SIZE: usize = 0x788;
+const O_GAME_ENTITY_INDICES: usize = 0x818;
+const O_GAME_ENTITY_INDEX_COUNT: usize = 0x820;
+const O_ENTITY_ID: usize = 0x640;
 // The players, a pointer each, and beside them what a shield names its caster
 // by, one per player (`Option` at the record's start, from the world's 0x160
 // slot, which finds the player whose champion the caster is).
@@ -516,7 +513,7 @@ unsafe fn read(addr: usize) -> Option<usize> {
 
 static HEAL_INSTALLED: AtomicU64 = AtomicU64::new(0);
 static SHIELD_INSTALLED: AtomicU64 = AtomicU64::new(0);
-static SDK_SHIELD_INSTALLED: AtomicU64 = AtomicU64::new(0);
+static OWNED_SHIELD_LAYOUT: AtomicU64 = AtomicU64::new(0);
 static LANDING_INSTALLED: AtomicU64 = AtomicU64::new(0);
 
 // Installs both detours, from wherever the other hooks of this half install;
@@ -524,6 +521,20 @@ static LANDING_INSTALLED: AtomicU64 = AtomicU64::new(0);
 pub(super) fn install() {
     if !ENABLED {
         return;
+    }
+
+    install_penetration();
+    if OWNED_SHIELD_LAYOUT.load(Ordering::Acquire) == 0 {
+        let base = super::exe_base_addr();
+        let mut bytes = Vec::new();
+        let layout_matches = unsafe {
+            super::safe_read_bytes(base + SDK_SHIELD_RVA, SDK_SHIELD_PROLOGUE.len(), &mut bytes)
+                && bytes == SDK_SHIELD_PROLOGUE
+                && super::safe_read_bytes(base + SDK_SHIELD_LAYOUT_RVA, SDK_SHIELD_LAYOUT_SIGNATURE.len(), &mut bytes)
+                && bytes == SDK_SHIELD_LAYOUT_SIGNATURE
+        };
+        OWNED_SHIELD_LAYOUT.store(if layout_matches { 1 } else { 2 }, Ordering::Release);
+        status(format!("MLBB Blood Wings owned shield layout: {layout_matches}"));
     }
 
     static HEAL_RETRY: AtomicU64 = AtomicU64::new(0);
@@ -576,16 +587,19 @@ mod blood_layer_tests {
         super::super::seh_install();
         let mut game = vec![0usize; 0x900 / 8];
         let mut unit = vec![0usize; ENTITY_SIZE / 8];
+        let indices = [0u32, u32::MAX];
         let mut layers = vec![
-            [0usize, 0, 0, 8, 0, 400, 120],
-            [0, 0, 0, 8, 0, 300, BLOOD_SHIELD_DURATION - 5],
-            [1, 77, 0, 8, 0, 500, 999],
+            [0usize, 0, 0, 8, 0, 400, 120, 0],
+            [0, 0, 0, 8, 0, 300, BLOOD_SHIELD_DURATION - 5, 0],
+            [1, 77, 0, 8, 0, 500, 999, 0],
         ];
         game[O_GAME_ENTITIES / 8] = unit.as_mut_ptr() as usize;
         game[O_GAME_ENTITY_COUNT / 8] = 1;
-        unit[0x258 / 8] = layers.len();
-        unit[0x260 / 8] = layers.as_mut_ptr() as usize;
-        unit[0x268 / 8] = layers.len();
+        game[O_GAME_ENTITY_INDICES / 8] = indices.as_ptr() as usize;
+        game[O_GAME_ENTITY_INDEX_COUNT / 8] = indices.len();
+        unit[0x2b8 / 8] = layers.len();
+        unit[0x2c0 / 8] = layers.as_mut_ptr() as usize;
+        unit[0x2c8 / 8] = layers.len();
         let game = game.as_mut_ptr() as usize;
         unsafe {
             assert_eq!(blood_shield_layers(game, 0, None), Some((300, 1)));
@@ -599,7 +613,7 @@ mod blood_layer_tests {
             assert_eq!(layers[0][5], 0);
             assert_eq!((layers[1][5], layers[2][5]), (400, 500));
             assert_eq!(blood_shield_layers(game, 1, None), None);
-            unit[0x268 / 8] = 1025;
+            unit[0x2c8 / 8] = 1025;
             assert_eq!(blood_shield_layers(game, 0, None), None);
         }
     }

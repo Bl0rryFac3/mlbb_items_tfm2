@@ -707,9 +707,6 @@ pub(super) fn note_inventory(ctx: &StableSim<'_>) {
         let Some(id) = p.champion().map(|e| e.id()) else {
             continue;
         };
-        let Some(token) = crate::tactics::heal_shield::entity_token(game, id) else {
-            continue;
-        };
         let mut pen = Penetration::default();
         let mut sustain = Sustain::default();
         // Repeated copies of a unique item do not duplicate its unique PEN.
@@ -763,10 +760,12 @@ pub(super) fn note_inventory(ctx: &StableSim<'_>) {
 
         }
         if track_penetration {
-            entries.insert(token, pen);
+            entries.insert(id, pen);
         }
         if sustain.lifesteal > 0 || sustain.hybrid > 0 || sustain.spell_vamp > 0 || sustain.flat != [0; 3] {
-            sustain_entries.insert(token, (id, sustain));
+            if let Some(token) = crate::tactics::heal_shield::entity_token(game, id) {
+                sustain_entries.insert(token, (id, sustain));
+            }
         }
     }
     RECIPIENTS.with(|r| {
@@ -1212,11 +1211,7 @@ pub(crate) fn landing_damage(
     })
 }
 pub(super) fn shield(ctx: &mut StableSim<'_>, id: usize, amount: usize, duration: usize) -> bool {
-    let amount = if crate::tactics::heal_shield::sdk_shield_installed() {
-        amount
-    } else {
-        recipient_gain(crate::heal_shield_power::game_of(ctx), id, amount, true)
-    };
+    let amount = recipient_gain(crate::heal_shield_power::game_of(ctx), id, amount, true);
     ctx.entity_add_shield(id, amount, duration)
 }
 #[cfg(test)]
