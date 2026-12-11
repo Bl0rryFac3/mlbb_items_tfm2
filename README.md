@@ -10,7 +10,7 @@ Statistics puts Item Stats after Power, followed by Build Stats. Training follow
 
 Open **Options → Competition → Item Purchases** to choose when champions can buy. **Fountain Only** follows the usual shop timing and is the default. **Buy Anywhere** lets champions buy and upgrade gear as soon as they can afford it, even during a fight. Your choice is saved with the career and applies from the next match.
 
-Open **Purchase Timeline** in **Match Result** to see what each champion bought, when they bought it, and how much gold they spent. Filter by team or champion to follow a build.
+Open **Purchase Timeline** in **Match Result** to see what each champion bought, when they bought it, and how much gold they spent. Filter by team or champion to follow a build. For a past set, open its replay from **Schedule** and choose **Purchase Timeline**.
 
 ![Build Stats in a career on 0.8.0](docs/screenshots/v080-build-stats.png)
 
