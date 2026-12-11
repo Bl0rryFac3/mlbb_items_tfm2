@@ -86,7 +86,6 @@ unsafe fn seed(frame: usize) -> u64 {
 // champion. The frame and vectors are owned by this simulation thread.
 unsafe extern "win64" fn allow_field(frame: usize) -> u64 {
     let seed = seed(frame);
-    let Some(tick) = crate::purchase_timeline::local_tick(seed) else { return 0 };
     if !crate::shop_mode::allow(seed) {
         return 0;
     }
@@ -126,7 +125,8 @@ unsafe extern "win64" fn allow_field(frame: usize) -> u64 {
         true
     });
     if allowed {
-        FIELD.with(|slot| slot.set(Some((seed, athlete, tick))));
+        let receipt = crate::purchase_timeline::local_tick(seed).map(|tick| (seed, athlete, tick));
+        FIELD.with(|slot| slot.set(receipt));
     }
     u64::from(allowed)
 }

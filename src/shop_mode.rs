@@ -115,6 +115,7 @@ pub(crate) fn sync_client(ctx: &mut StableClient<'_>) {
         publish(Mode::load(ctx.save_get_string(SETTING).as_deref()));
         REQUESTED.store(NO_SELECTION, Ordering::Release);
     }
+    persist_history(ctx);
     let request = REQUESTED.swap(NO_SELECTION, Ordering::AcqRel);
     if request == NO_SELECTION || !editable(ctx) || request == selected() as u8 {
         return;
@@ -152,6 +153,12 @@ pub(crate) fn sync_server(ctx: &mut StableServerCtx<'_>) {
         if ctx.save_set_string(SETTING, mode.saved()) {
             let _ = PENDING.compare_exchange(pending, NO_SELECTION, Ordering::AcqRel, Ordering::Acquire);
         }
+    }
+}
+
+fn persist_history(ctx: &mut StableClient<'_>) {
+    if !ANYWHERE.load(Ordering::Acquire) {
+        return;
     }
     let snapshot = SETS.lock().ok().and_then(|lock| {
         let history = lock.as_ref().filter(|history| history.persisted != history.revision)?;
