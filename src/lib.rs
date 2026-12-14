@@ -19,6 +19,7 @@ mod role_gear;
 mod first_slot_rules;
 mod jungle_mode;
 mod shop_mode;
+mod swaps;
 mod purchase_timeline;
 mod jungle_order;
 mod legacy_gear;
@@ -370,8 +371,10 @@ impl StableServerExtension for NativeTapExtension {
         // The players whose builds the last save's server held are not this
         // one's.
         multiplayer::server_started();
+        item_tiers::server_started(ctx);
         jungle_mode::server_started(ctx);
         shop_mode::server_started(ctx);
+        shop_mode::publish_career();
         purchase_timeline::server_started(ctx);
         // The mod's numbers for the game's own thirty items, into this
         // server's item settings, before it creates a match.
@@ -384,8 +387,7 @@ impl StableServerExtension for NativeTapExtension {
         // What the server's side of the save has of the item patches, for
         // the test log.
         patches::server_started(ctx);
-        // And its own Item Rules setting, not the last save's.
-        item_tiers::server_started(ctx);
+
 
         hook::build_status("training-route", "The legacy Training route override is unavailable on game 0.8.0.".to_owned());
     }

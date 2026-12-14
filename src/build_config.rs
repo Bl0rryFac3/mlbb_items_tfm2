@@ -616,7 +616,6 @@ impl PinSnapshot {
 // ([`load_cached`]), since that detour runs per buy decision and must never
 // touch the disk.
 static PINS: Mutex<Option<Arc<PinSnapshot>>> = Mutex::new(None);
-static ANY_ITEM_PINS: AtomicBool = AtomicBool::new(false);
 
 // Publishes the builds for the buy detour; an empty config publishes nothing,
 // so removed builds stop applying.
@@ -624,7 +623,6 @@ fn publish_pins(config: &BuildConfig) {
     let snapshot = PinSnapshot::of(config);
     ANY_FOCUS.store(snapshot.any_focus(), Ordering::Relaxed);
     if let Ok(mut pins) = PINS.lock() {
-        ANY_ITEM_PINS.store(snapshot.by_key.values().flatten().any(Option::is_some), Ordering::Release);
         *pins = Some(Arc::new(snapshot));
     }
     PINS_GENERATION.fetch_add(1, Ordering::Relaxed);
@@ -737,23 +735,17 @@ fn pins() -> Option<Arc<PinSnapshot>> {
     }
 }
 
-pub(crate) fn any_item_pins() -> bool {
-    ANY_ITEM_PINS.load(Ordering::Acquire)
-}
-
-pub(crate) fn has_item_pins(champion: &str) -> bool {
-    let (role, known) = lane_for_champion(champion);
-    pins().and_then(|pins| {
-        pin_entry(&pins, champion, role, known).map(|build| build.iter().any(Option::is_some))
-    }).unwrap_or(false)
-}
-
 // Whether this champion has any pin in the role it is played (from
 // [`lane_for_champion`]).
 pub fn has_pins(champion: &str) -> bool {
     let (role, known) = lane_for_champion(champion);
     let gear = gear_for(champion, role);
-    if crate::role_gear::wants_roam_boots(role, gear) || crate::jungle_order::wants_boots(role, gear) {return true;}
+    if (gear.jungle_first && crate::role_gear::jungle_target(champion, role, gear.jungle).is_some())
+        || crate::role_gear::wants_roam_boots(role, gear)
+        || crate::jungle_order::wants_boots(role, gear)
+    {
+        return true;
+    }
     pins().is_some_and(|pins| {
         pin_entry(&pins, champion, role, known).is_some_and(|build| build.iter().any(Option::is_some))
             || pin_key(&pins,champion,role,known).is_some_and(|key|pins.gear.contains_key(key))

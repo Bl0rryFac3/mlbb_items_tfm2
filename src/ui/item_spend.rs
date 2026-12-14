@@ -565,3 +565,10 @@ pub(crate) fn sync(ctx: &mut StableClient<'_>) {
     });
     ctx.ui_set_text(PRICE, &wanted);
 }
+
+// Match the tooltip's first complete route for a direct replacement.
+pub(crate) fn replacement_cost(key: &str) -> Option<usize> {
+    let route = route_to(catalog(), key);
+    if !catalog().get(route.first()?)?.below.is_empty() { return None; }
+    route.iter().try_fold(0usize, |total, step| total.checked_add(step_price(step)?))
+}

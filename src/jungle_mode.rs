@@ -103,8 +103,10 @@ pub(crate) fn current() -> Mode {
 
 pub(crate) fn sync(ctx: &mut StableClient<'_>) {
     if !ctx.save_can_write() {
-        CLIENT_GENERATION.store(u64::MAX, Ordering::Release);
-        if LOADED.swap(false, Ordering::AcqRel) {
+        // Menu frames can still arrive between the server publishing the
+        // loaded save and the client seeing its first writable frame.
+        let previous = CLIENT_GENERATION.swap(u64::MAX, Ordering::AcqRel);
+        if previous != u64::MAX && LOADED.swap(false, Ordering::AcqRel) {
             REQUESTED.store(NO_REQUEST, Ordering::Release);
             UNSUPPORTED.store(false, Ordering::Release);
             publish(Mode::Classic);

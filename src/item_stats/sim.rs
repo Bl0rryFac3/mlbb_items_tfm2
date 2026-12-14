@@ -34,10 +34,36 @@ const ROSTER_EVERY: usize = 30;
 pub(crate) struct CapturedPlayer {
     pub champion: String,
     pub items: Vec<String>,
+    pub sold: Option<(usize, String)>,
     pub won: bool,
     // [`LaneV1`] code, 0..=4. `None` only if the host declines to answer; such
     // a player still counts in the unfiltered table.
     pub lane: Option<usize>,
+}
+
+impl CapturedPlayer {
+    // Build Stats keeps the final slots. Item Stats counts completed purchases,
+    // including the one traded away. A replacement never becomes a first buy.
+    pub fn purchases(&self) -> impl Iterator<Item = (&String, bool)> {
+        let first_sold = matches!(self.sold, Some((0, _)));
+        self.items.iter().enumerate().map(move |(i, k)| (k, i == 0 && !first_sold))
+            .chain(self.sold.iter().map(|(slot, key)| (key, *slot == 0)))
+    }
+}
+
+#[test]
+fn a_sale_preserves_the_original_first_item_and_final_slots() {
+    let mut p = CapturedPlayer { items: vec!["winter_crown".into(), "oracle".into()],
+        sold: Some((0, "immortality".into())), lane: Some(0), won: true, champion: "fighter".into() };
+    let first = |p: &CapturedPlayer| p.purchases().filter(|v| v.1).map(|v| v.0.clone()).collect::<Vec<_>>();
+    assert_eq!(first(&p), ["immortality"]);
+    assert_eq!(p.items[0], "winter_crown");
+    assert_eq!(p.purchases().count(), 3);
+    p.sold.as_mut().unwrap().0 = 1;
+    assert_eq!(first(&p), ["winter_crown"]);
+    p.sold = None;
+    assert_eq!(first(&p), ["winter_crown"]);
+    assert_eq!(p.purchases().count(), 2);
 }
 
 pub(crate) struct Capture {
@@ -141,9 +167,6 @@ fn top_up_roster(sim: &mut StableSim<'_>) {
     // Throttled on the sim's own tick (see [`ROSTER_EVERY`]), so batched
     // presims throttle independently. Assumes `on_match_tick` arrives every
     // tick.
-    if sim.tick() % ROSTER_EVERY != 0 {
-        return;
-    }
     let seed = sim.seed();
     let count = sim.player_count();
 
@@ -308,11 +331,57 @@ pub(crate) fn take_placed() -> Vec<(String, Capture)> {
     .unwrap_or_default()
 }
 
+// score_diff is the kill lead. In a base race the team behind on kills
+// can destroy the enemy Nexus. Only accept an unambiguous surviving side.
+fn surviving_team(cores: impl Iterator<Item = (usize, bool)>) -> Option<usize> {
+    let mut winner = None;
+    for (team, alive) in cores {
+        if !alive {
+            continue;
+        }
+        if team > 1 || winner.is_some_and(|other| other != team) {
+            return None;
+        }
+        winner = Some(team);
+    }
+    winner
+}
+
+fn nexus_winner(sim: &StableSim<'_>) -> Option<usize> {
+    surviving_team((0..sim.entity_count()).filter_map(|index| {
+        let entity = sim.entity_at(index)?;
+        if entity.kind() != Some(EntityKindV1::Nexus) {
+            return None;
+        }
+        Some((entity.team(), entity.is_alive() && entity.hp().0 > 0))
+    }))
+}
+
+#[test]
+fn remaining_nexus_decides_wins_even_when_its_team_has_fewer_kills() {
+    // Night Blades won 13–19 on TFM2 0.8.0. A fallen base may be absent.
+    assert_eq!(surviving_team([(0, true)].into_iter()), Some(0));
+    assert_eq!(surviving_team([(1, false), (0, true)].into_iter()), Some(0));
+    assert_eq!(surviving_team([(0, false), (1, true)].into_iter()), Some(1));
+    assert_eq!(surviving_team([(1, true)].into_iter()), Some(1));
+}
+
+#[test]
+fn unknown_winners_do_not_create_false_win_or_loss_credits() {
+    assert_eq!(surviving_team(std::iter::empty()), None);
+    assert_eq!(surviving_team([(0, true), (1, true)].into_iter()), None);
+    assert_eq!(surviving_team([(0, false), (1, false)].into_iter()), None);
+    assert_eq!(surviving_team([(2, true)].into_iter()), None);
+}
+
 // Match hook, registered for every match the game simulates.
 pub(crate) struct EndOfMatchItems;
 
 impl StableMatchHook for EndOfMatchItems {
     fn on_match_start(&self, sim: &mut StableSim<'_>) {
+        if !crate::purchase_timeline::live_origin(sim.sim_origin()) {
+            return;
+        }
         let seed = sim.seed();
         let roster: Vec<String> = (0..sim.player_count())
             .map(|index| {
@@ -339,13 +408,21 @@ impl StableMatchHook for EndOfMatchItems {
 
     fn on_match_tick(&self, sim: &mut StableSim<'_>, _rng_seed: u64) {
         if !sim.is_end() {
-            top_up_roster(sim);
+            if sim.tick() % ROSTER_EVERY == 0
+                && crate::purchase_timeline::live_origin(sim.sim_origin())
+            {
+                top_up_roster(sim);
+            }
             return;
         }
 
-        // `is_end` stays true for the rest of the sim, and replays of a simmed
-        // match reuse its seed. First capture wins, so matches watched live
-        // need no `sim_origin` filter.
+        // The seed cache is process-local. An archived replay after a reload
+        // can otherwise be matched to the original by seed and counted again,
+        // even when Fixture::of rejects its replay ID.
+        let origin = sim.sim_origin();
+        if !crate::purchase_timeline::live_origin(origin) {
+            return;
+        }
         let seed = sim.seed();
         if with_queue(|queue| queue.seen(seed)).unwrap_or(true) {
             return;
@@ -356,6 +433,15 @@ impl StableMatchHook for EndOfMatchItems {
             .ok()
             .and_then(|mut guard| guard.as_mut().and_then(|rosters| rosters.remove(&seed)))
             .unwrap_or_default();
+
+        // Only once at the end, after rejecting replays and counted copies.
+        // If a custom ending leaves no decisive Nexus, a later authoritative
+        // capture can still be used. Never silently award the kill leader.
+        let winner = nexus_winner(sim);
+        crate::purchase_timeline::trace(|| format!(
+            "stats winner seed={seed} nexus={winner:?} origin={:?}", origin.map(|o| o.kind)
+        ));
+        let Some(winner) = winner else { return };
 
         let mut players = Vec::new();
         for index in 0..sim.player_count() {
@@ -369,6 +455,7 @@ impl StableMatchHook for EndOfMatchItems {
             let team = player.team();
             let lane = player.lane().map(|lane| lane.code() as usize);
             players.push(CapturedPlayer {
+                sold: lane.and_then(|lane| crate::swaps::sold(seed, team, lane)),
                 // The start-of-match roster first; the live entity only as a
                 // fallback.
                 champion: roster.champions
@@ -378,8 +465,7 @@ impl StableMatchHook for EndOfMatchItems {
                     .or_else(|| player.champion().and_then(|champion| champion.name()))
                     .unwrap_or_default(),
                 items,
-                // At the final tick the side that is ahead is the side that won.
-                won: sim.score_diff(team) > 0,
+                won: team == winner,
                 lane,
             });
         }
@@ -389,7 +475,7 @@ impl StableMatchHook for EndOfMatchItems {
         }
 
         // What lets the server place this set when no record carries its seed.
-        let fixture = sim.sim_origin().and_then(Fixture::of);
+        let fixture = origin.and_then(Fixture::of);
 
         // A live change during this simulation makes its exact balance unknown.
         let mode = crate::role_gear::match_mode(sim);
@@ -411,6 +497,18 @@ impl StableMatchHook for EndOfMatchItems {
         CAPTURES.fetch_add(1, Ordering::Relaxed);
         crate::perf::count(crate::perf::Section::CaptureQueued);
     }
+}
+
+#[test]
+fn replay_never_qualifies_for_a_fresh_stats_queue_after_reload() {
+    use crate::purchase_timeline::live_origin;
+    let origin = |kind| Some(SimOriginV1 {
+        kind, match_id: 9, replay_id: 126, set_index: 2, ..SimOriginV1::default()
+    });
+    assert!(!live_origin(origin(4)));
+    assert!(live_origin(origin(1)));
+    assert!(live_origin(origin(2)));
+    assert!(live_origin(None));
 }
 
 pub(crate) fn forget() {

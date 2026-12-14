@@ -153,7 +153,7 @@ struct Game {
     tick: usize,
     cycles: HashMap<usize, Cycle>,
     next_instance: u64,
-    leases: HashMap<(usize, String), Vec<(u64, usize)>>,
+    leases: HashMap<(usize, &'static str, bool), Vec<(u64, usize)>>,
 }
 /// Cloning a registered item creates a new inventory instance, not a second
 /// reference to the original instance's unique-effect ownership.
@@ -170,7 +170,8 @@ impl Clone for Instance {
 pub(super) fn unique(
     ctx: &StableSim<'_>,
     entity: usize,
-    key: &str,
+    family: &'static str,
+    upgraded: bool,
     instance: &mut Instance,
 ) -> bool {
     let keys = inventory(ctx, entity);
@@ -182,9 +183,9 @@ pub(super) fn unique(
     }
     let strongest = keys
         .iter()
-        .filter(|k| base(k) == base(key))
+        .filter(|k| base(k) == family)
         .max_by_key(|k| k.starts_with("mythical_"));
-    if strongest.is_some_and(|chosen| chosen != key) {
+    if strongest.is_some_and(|chosen| chosen.starts_with("mythical_") != upgraded) {
         return false;
     }
     let game_id = crate::heal_shield_power::game_of(ctx);
@@ -200,7 +201,7 @@ pub(super) fn unique(
             *game = Game::default();
         }
         game.tick = now;
-        let lease_key = (entity, key.to_owned());
+        let lease_key = (entity, family, upgraded);
         let valid = instance.scope == Some(scope)
             && game
                 .leases
@@ -393,7 +394,10 @@ struct RecipientGame {
     pending_sustain: Vec<SustainHeal>,
     pending_recovery: Vec<(usize, usize, usize)>,
     cooldowns: HashMap<(usize, String), usize>,
-    item_memory: HashMap<(usize, String), (usize, usize)>,
+    // Lookup is per equipped item, every tick. Borrow the catalog names
+    // instead of formatting and allocating two strings for every read.
+    item_cooldowns: HashMap<usize, HashMap<String, usize>>,
+    item_memory: HashMap<usize, HashMap<String, (usize, usize)>>,
     immortal_hits: HashMap<usize, usize>,
     immortal_recoveries: HashMap<usize, ImmortalRecovery>,
     twilight: HashMap<usize, TwilightState>,
@@ -440,8 +444,10 @@ pub(crate) fn on_match_tick(ctx: &StableSim<'_>) {
             g.immortal_hits.retain(|_, at| now.saturating_sub(*at) < IMMORTAL_HANDOFF_TICKS);
             g.immortal_recoveries.retain(|_, recovery| now <= recovery.expires);
             g.deter.retain(|_, state| state.stacks.count(now) > 0);
-            g.item_memory.retain(|(entity, key), _| {
-                inventory(ctx, *entity).iter().any(|k| memory_key(k) == key)
+            g.item_memory.retain(|entity, slots| {
+                let keys = inventory(ctx, *entity);
+                slots.retain(|key, _| keys.iter().any(|k| memory_key(k) == key));
+                !slots.is_empty()
             });
         }
     });
@@ -852,20 +858,18 @@ pub(super) fn claim_cooldown(
         }
     })
 }
-pub(super) fn item_ready(ctx: &StableSim<'_>, entity: usize, key: &str) -> usize {
+pub(crate) fn item_ready(ctx: &StableSim<'_>, entity: usize, key: &str) -> usize {
     let game = crate::heal_shield_power::game_of(ctx);
     RECIPIENTS.with(|r| {
         r.borrow()
             .get(&game)
             .and_then(|g| {
-                g.cooldowns
-                    .get(&(entity, format!("item:{}", base(key))))
-                    .copied()
+                g.item_cooldowns.get(&entity)?.get(base(key)).copied()
             })
             .unwrap_or(0)
     })
 }
-pub(super) fn keep_item_ready(ctx: &StableSim<'_>, entity: usize, key: &str, until: usize) {
+pub(crate) fn keep_item_ready(ctx: &StableSim<'_>, entity: usize, key: &str, until: usize) {
     let game = crate::heal_shield_power::game_of(ctx);
     RECIPIENTS.with(|r| {
         let mut r = r.borrow_mut();
@@ -874,8 +878,8 @@ pub(super) fn keep_item_ready(ctx: &StableSim<'_>, entity: usize, key: &str, unt
         }
         r.entry(game)
             .or_default()
-            .cooldowns
-            .insert((entity, format!("item:{}", base(key))), until);
+            .item_cooldowns.entry(entity).or_default()
+            .insert(base(key).to_owned(), until);
     });
 }
 fn memory_key(key: &str) -> &str {
@@ -887,7 +891,7 @@ pub(super) fn item_memory(ctx: &StableSim<'_>, entity: usize, key: &str) -> Opti
     RECIPIENTS.with(|r| {
         r.borrow()
             .get(&game)
-            .and_then(|g| g.item_memory.get(&(entity, memory_key(key).to_owned())).copied())
+            .and_then(|g| g.item_memory.get(&entity)?.get(memory_key(key)).copied())
     })
 }
 pub(super) fn keep_item_memory(
@@ -905,8 +909,8 @@ pub(super) fn keep_item_memory(
         }
         r.entry(game)
             .or_default()
-            .item_memory
-            .insert((entity, memory_key(key).to_owned()), (stacks, revive));
+            .item_memory.entry(entity).or_default()
+            .insert(memory_key(key).to_owned(), (stacks, revive));
     });
 }
 pub(super) fn clear_transient(ctx: &StableSim<'_>, entity: usize) {
@@ -1336,7 +1340,7 @@ mod damage_tests {
     }
 }
 
-pub(super) fn immortal_recovery_pending(ctx: &StableSim<'_>, entity: usize) -> bool {
+pub(crate) fn immortal_recovery_pending(ctx: &StableSim<'_>, entity: usize) -> bool {
     let game = crate::heal_shield_power::game_of(ctx);
     let now = ctx.tick();
     RECIPIENTS.with(|r| r.borrow().get(&game).is_some_and(|g| {

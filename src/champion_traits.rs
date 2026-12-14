@@ -765,6 +765,33 @@ fn vanilla(champion: &str) -> Option<ChampionTraits> {
         })
 }
 
+// On 0.8.0 an early client brief can contain the placeholder Melee
+// category with no tags for the entire roster. Do not let that replace
+// the known kit while concurrent league builds are using it. An actual
+// host tag, or any other class, still takes precedence over the fallback.
+fn placeholder_traits(key: &str, class: Option<Class>, empty: bool) -> Option<ChampionTraits> {
+    if empty && class == Some(Class::Melee) {
+        fallback(key)
+    } else {
+        None
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn untagged_melee_placeholder_keeps_known_kit() {
+    let monk = placeholder_traits("monk", Some(Class::Melee), true).unwrap();
+    assert!(monk.tank && monk.sustains);
+    assert_eq!(monk.class, Some(Class::Util));
+    assert_eq!(monk.scaling, Some(Scaling::Ap));
+    let gunner = placeholder_traits("gunner", Some(Class::Melee), true).unwrap();
+    assert_eq!(gunner.class, Some(Class::Range));
+    assert_eq!(gunner.scaling, Some(Scaling::Ad));
+    assert!(placeholder_traits("monk", Some(Class::Melee), false).is_none());
+    assert!(placeholder_traits("monk", Some(Class::Tank), true).is_none());
+    assert!(placeholder_traits("unknown_mlbb_test", Some(Class::Melee), true).is_none());
+}
+
 // Asks the host about every champion not asked about yet: the whole roster
 // once the first match has recorded it, plus any champion a build path has
 // queued. Cheap when there is nothing new, so it runs every client frame.
@@ -804,6 +831,10 @@ pub(crate) fn learn(ctx: &StableClient<'_>) {
             Some(brief) => {
                 let has = |tag: ChampionTagV1| brief.tags.contains(&tag);
                 let class = brief.category.map(Class::from_category);
+                if let Some(known) = placeholder_traits(&key, class, brief.tags.is_empty()) {
+                    answered.push((key, known));
+                    continue;
+                }
                 let traits = ChampionTraits {
                     scaling: scaling_of(has(ChampionTagV1::Ad), has(ChampionTagV1::Ap)),
                     class,

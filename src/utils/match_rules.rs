@@ -9,12 +9,55 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use mod_api_stable::{SettingTargetV1, StableServerCtx};
+use mod_api_stable::{SettingTargetV1, SimOriginKindV1, StableServerCtx, StableSim};
 use serde_json::Value;
 
 // The game settings the mod changes, and its number for each: starting gold
 // 250, where the base game gives 500.
-const RULES: &[(&str, i64)] = &[("start_gold", 250)];
+pub(crate) const START_GOLD: usize = 250;
+const RULES: &[(&str, i64)] = &[("start_gold", START_GOLD as i64)];
+
+fn replay_roster(
+    wallets: impl Iterator<Item = Option<(usize, usize, bool)>>,
+) -> Option<Vec<usize>> {
+    // Validate the whole opening state before changing a wallet. Leave custom
+    // starts, missing players, already-corrected and resumed games alone.
+    let ids = wallets.map(|entry| {
+        let (id, gold, empty) = entry?;
+        (gold == 500 && empty).then_some(id)
+    }).collect::<Option<Vec<_>>>()?;
+    let unique = ids.iter().enumerate().all(|(i, id)| !ids[..i].contains(id));
+    (ids.len() == 10 && unique).then_some(ids)
+}
+
+/// On 0.8.0 the replay client creates its own wallets from the unmodified
+/// settings. Restore the recorded career rule before the first shop visit.
+pub(crate) fn replay_start(sim: &mut StableSim<'_>) {
+    if sim.tick() != 0 || crate::multiplayer::active() {
+        return;
+    }
+    let Some(origin) = sim.sim_origin() else { return };
+    if SimOriginKindV1::from_code(origin.kind) != Some(SimOriginKindV1::ClientReplay)
+        || !crate::shop_mode::correct_replay_wallet(
+            crate::role_gear::simulation_seed(sim), origin.replay_id,
+        )
+    {
+        return;
+    }
+    let Some(ids) = replay_roster((0..sim.player_count()).map(|i| {
+        let p = sim.player_at(i)?;
+        Some((p.id(), p.gold(), p.item_keys().is_empty()))
+    })) else { return };
+    for (i, &id) in ids.iter().enumerate() {
+        if !sim.player_set_gold(id, START_GOLD) {
+            for &previous in &ids[..i] {
+                sim.player_set_gold(previous, 500);
+            }
+            crate::purchase_timeline::trace(|| format!("replay wallet reset rejected for player {id}"));
+            return;
+        }
+    }
+}
 
 // Whether the server of the save now loaded has been given the rules.
 static SYNCED: AtomicBool = AtomicBool::new(false);
@@ -59,4 +102,26 @@ pub(crate) fn sync_server(ctx: &mut StableServerCtx<'_>) {
     crate::match_builds::log("server rules", || {
         format!("{read} of {} read; {}", RULES.len(), report.join("; "))
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pristine_replay_uses_the_same_opening_rule_as_the_server() {
+        let ids = replay_roster((0..10).map(|i| Some((i, 500, true)))).unwrap();
+        assert_eq!(ids, (0..10).collect::<Vec<_>>());
+        assert_eq!(RULES[0], ("start_gold", START_GOLD as i64));
+        assert_eq!(START_GOLD, 250);
+    }
+
+    #[test]
+    fn custom_missing_and_already_started_rosters_are_untouched() {
+        assert!(replay_roster((0..9).map(|i| Some((i, 500, true)))).is_none());
+        assert!(replay_roster((0..10).map(|_| Some((1, 500, true)))).is_none());
+        for other in [None, Some((2, 500, false)), Some((2, 250, true)), Some((2, 800, true))] {
+            assert!(replay_roster((0..9).map(|i| Some((i + 10, 500, true))).chain([other])).is_none());
+        }
+    }
 }

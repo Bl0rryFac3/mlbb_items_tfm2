@@ -1,20 +1,44 @@
-# MLBB Items v1.10.0
+# MLBB Items v1.11.0
 
 MLBB Items brings Mobile Legends equipment to **Teamfight Manager 2 v0.8.0** on Windows. Plan six-slot builds, adjust item stats and passives, and choose how junglers gear up in your career.
 
-## Purchase rules and match history
+[Download for Windows](https://github.com/Bl0rryFac3/mlbb_items_tfm2/releases/download/v1.11.0/MLBB_Items_TFM2_0.8.0_v1.11.0_Windows.zip) · [Release notes and source](https://github.com/Bl0rryFac3/mlbb_items_tfm2/releases/tag/v1.11.0)
+
+> **Known replay issue** — A saved replay can show different purchases, fights or even the wrong winner. Use the original Match Result for the winner. In a replay, **Purchase Timeline · Original match** shows the recorded purchases when available.
+
+## New in v1.11.0 · Late-game swaps
+
+A champion with six finished items can trade one of them to counter the other team. For example, Sniper can sell Blade of Despair for Radiant Armor against heavy magic damage. Champions can also respond to healing, armor and magic resistance. A swap requires enough gold to cover the difference and keeps the same equipment tier.
+
+Open **Options → Competition → Late-game swaps**. Each career remembers its setting from the next match. Swaps are disabled in multiplayer.
+
+- **Off** is the default. Completed builds stay as planned.
+- **Conservative** allows one swap per champion per match at the fountain.
+- **Adaptive** also allows that swap in the field when **Item Purchases → Buy Anywhere** is enabled.
+
+The refund is half the gold invested in the old item and its components, rounded down. Pins, boots and role gear are protected. A full build can finish a match without making a swap.
+
+![Adaptive swaps and Buy Anywhere selected in Competition options](docs/screenshots/late-game-swaps.png)
+
+## Follow the gold
+
+Open **Match Result → Purchase Timeline → Swaps only** to see the item sold, replacement, reason, refund and net cost. You can combine this with the team and champion filters.
+
+In the match below, Sniper sold Blade of Despair for 667 G and bought Radiant Armor for 1,020 G. The swap cost **353 G**. On the other side, Priestess paid **185 G** after the refund to switch to Divine Glaive.
+
+![Two swaps cost 538 G after 1,467 G in refunds](docs/screenshots/swap-receipts.png)
+
+To check an earlier set, open **Schedule**, choose its replay and select **Purchase Timeline**. Look for **Original match** in the title. Item Stats and Build Stats now credit the team with the surviving Nexus, including teams that lost the kill count. Previously recorded wins remain unchanged.
+
+![The original two purchases and refunds shown over a saved replay](docs/screenshots/original-match-swaps.png)
+
+## Purchase rules
 
 Open **Options → Competition → Item Purchases** to choose when champions can buy. **Fountain Only** follows the game's usual shop rules and is the default. **Buy Anywhere** lets champions buy components and finish equipment away from base, including during fights. Your choice is saved with the career and takes effect from the next match.
 
-![Item Purchases in Competition options with Buy Anywhere selected](docs/screenshots/item-purchase-rules.png)
-
-Open **Purchase Timeline** in **Match Result** to see what each champion bought, when they bought it, and how much gold they spent. Filter by team or champion to follow a build. For a past set, open its replay from **Schedule** and choose **Purchase Timeline**.
-
-![Purchase Timeline showing components and gold spent in Match Result](docs/screenshots/purchase-timeline.png)
-
 ## Install or update
 
-1. Get `MLBB_Items_TFM2_0.8.0_v1.10.0_Windows.zip` from GitHub Releases.
+1. Download `MLBB_Items_TFM2_0.8.0_v1.11.0_Windows.zip` from the release page.
 2. Close the game and back up your save and any MLBB Items presets you want to keep.
 3. Move your old `mlbb_items` folder out of `mods`, then extract the ZIP so you have `mods/mlbb_items/mod.mod_info`.
 4. Start the game, disable Riot Items, enable **MLBB Items**, and restart. If items are missing when you open a career, save it, return to the title screen, and load it again. The **Mods** column should show **Match**.

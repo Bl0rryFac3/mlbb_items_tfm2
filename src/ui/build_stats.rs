@@ -910,6 +910,7 @@ fn draw_plan(
  #[test]
  fn unavailable_champions_with_matches_are_kept_in_explicit_history_only() {
      let captured = crate::item_stats::sim::CapturedPlayer {
+         sold: None,
          champion: "cf_alistar".into(), lane: Some(0), items: vec!["boots".into()], won: true,
      };
      let mut table = builds::Table::default();

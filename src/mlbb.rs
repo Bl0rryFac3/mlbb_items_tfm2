@@ -253,7 +253,7 @@ impl MlbbItem {
                 self.revive_at = revive_at;
             }
         }
-        rules::unique(ctx, entity, &self.key(), &mut self.instance)
+        rules::unique(ctx, entity, &self.spec.key, self.upgraded, &mut self.instance)
     }
     const SDK_IMMORTAL_GUARD: &'static str = "mlbb_sdk_immortal_guard";
 
@@ -333,6 +333,10 @@ impl MlbbItem {
         let banished = ctx.entity_banish(
             id, id, ticks(duration), "mlbb_immortality_hold", "mlbb_immortality_return",
         );
+        crate::purchase_timeline::trace(|| format!(
+            "immortality seed={} tick={now} unit={id} hold={banished} ticks={}",
+            ctx.seed(), ticks(duration)
+        ));
         let due = if banished { now + ticks(duration) } else { now };
         rules::set_immortal_recovery(ctx, id, Some(rules::ImmortalRecovery {
             due,
@@ -1642,10 +1646,14 @@ impl StableItem for MlbbItem {
             self.start_cooldown(ctx, id, self.tune("cooldown", 100.));
             let duration = self.tune("stasis_time", 2.);
             rules::note_protection(ctx, id, "stasis", now + ticks(duration));
-            ctx.entity_banish(
+            let accepted = ctx.entity_banish(
                 id, id, ticks(duration),
                 "mlbb_winter_frozen", "mlbb_winter_break",
             );
+            crate::purchase_timeline::trace(|| format!(
+                "winter crown seed={} tick={now} unit={id} hp={hp}/{max} stasis={accepted} ticks={}",
+                ctx.seed(), ticks(duration)
+            ));
             self.buff(
                 ctx,
                 id,
@@ -1998,6 +2006,7 @@ impl StableItem for MlbbItem {
         }
     }
     fn on_upgrade(&mut self, _next: &str) -> u64 {
+        if crate::swaps::in_progress() { return 0; }
         if crate::legacy_gear::is_soul_item(&self.spec.key) {
             return ((self.permanent as u64) << 32) | self.stacks as u64;
         }
@@ -2005,6 +2014,7 @@ impl StableItem for MlbbItem {
             | self.ready.min(u32::MAX as usize) as u64
     }
     fn on_upgraded_from(&mut self, previous: &str, carry: u64) {
+        if crate::swaps::in_progress() { return; }
         if crate::legacy_gear::is_soul_item(&self.spec.key) {
             if crate::legacy_gear::is_soul_item(previous) {
                 self.permanent = (carry >> 32) as usize;
@@ -2026,6 +2036,8 @@ include!("mlbb_registration.rs");
 pub struct MatchHooks;
 impl StableMatchHook for MatchHooks {
     fn on_match_start(&self, sim: &mut StableSim<'_>) {
+        crate::shop_mode::before_opening(sim);
+        crate::utils::match_rules::replay_start(sim);
         rules::on_match_start(sim);
         blood::reset(sim);
         crate::heal_shield_power::on_match_start(sim);
@@ -2048,6 +2060,7 @@ impl StableMatchHook for MatchHooks {
         crate::item_counts::on_match_tick(sim);
         crate::patches::on_match_tick(sim);
         crate::item_stats::sim::EndOfMatchItems.on_match_tick(sim, seed);
+        crate::swaps::tick(sim);
     }
 }
 pub(crate) fn is_final_key(key: &str) -> bool {

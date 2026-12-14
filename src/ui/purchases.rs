@@ -7,13 +7,14 @@ use crate::purchase_timeline::{self, Purchase, Timeline};
 const PAGE: usize = 10;
 const OPEN: &str = "mlbb_open_purchases";
 const PANEL: &str = "mlbb_purchase_timeline";
-const BUTTONS: [&str; 7] = ["close", "both", "blue", "red", "champion", "previous", "next"];
+const BUTTONS: [&str; 8] = ["trades", "close", "both", "blue", "red", "champion", "previous", "next"];
 
 #[derive(Default)]
 struct View {
     surface: &'static str,
     visible: bool,
     can_advance: bool,
+    trades: bool,
     dirty: bool,
     side: Option<u8>,
     champion: Option<String>,
@@ -21,6 +22,7 @@ struct View {
     seed: Option<u64>,
     data: Option<Arc<Timeline>>,
     lookup_delay: u8,
+    version: u64,
 }
 
 static VIEW: Mutex<Option<View>> = Mutex::new(None);
@@ -34,7 +36,7 @@ fn button(id: &str, x: u16, y: u16, width: u16, name: &str, primary: bool) -> St
 
 fn label(id: &str, x: u16, y: u16, width: u16, size: u8, color: &str, text: &str) -> String {
     let text = super::options_dialog::escape(text);
-    format!(r#"#{id}:label {{@"asset/base/style/main#label"; x:{x}px; y:{y}px; width:{width}px; height:34px; size:{size}; align_y:Center; color:#{color}; ignore_event:true; text:"{text}"; }}"#)
+    format!(r#"#{id}:label {{@"asset/base/style/main#label"; x:{x}px; y:{y}px; width:{width}px; height:34px; size:{size}; fit_width:true; align_y:Center; color:#{color}; ignore_event:true; text:"{text}"; }}"#)
 }
 
 fn permits(side: Option<u8>, purchase: &Purchase) -> bool {
@@ -44,7 +46,7 @@ fn permits(side: Option<u8>, purchase: &Purchase) -> bool {
 fn selectable_champions(view: &View) -> Vec<String> {
     let Some(data) = &view.data else { return Vec::new() };
     let mut values = data.purchases.iter()
-        .filter(|p| permits(view.side, p))
+        .filter(|p| permits(view.side, p) && (!view.trades || p.sale.is_some()))
         .map(|p| p.champion.clone())
         .collect::<Vec<_>>();
     values.sort_unstable();
@@ -76,6 +78,7 @@ fn event(ctx: &mut StableClient<'_>) {
             view.champion = ids.get(next).cloned();
             view.page = 0;
         }
+        "trades" => { view.trades = !view.trades; view.champion = None; view.page = 0; }
         "previous" => view.page = view.page.saturating_sub(1),
         "next" if view.can_advance => view.page += 1,
         _ => return,
@@ -88,10 +91,16 @@ fn champion_name(lang: &str, key: &str) -> String {
 }
 
 fn panel(view: &mut View) -> String {
+    // Keep a gutter between long sold names and their refund breakdown.
+    // Both normal and exchange rows share the same icon and text origins.
+    const ICON_X: u16 = 388;
+    const ITEM_X: u16 = ICON_X + 40;
+    const PURCHASE_X: u16 = 733;
+    const ITEM_WIDTH: u16 = PURCHASE_X - ITEM_X - 16;
     let lang = crate::patches::text::game_language();
     let data = view.data.as_deref().map(|data| data.purchases.as_slice()).unwrap_or_default();
     let filtered = data.iter().filter(|p| {
-        permits(view.side, p) && view.champion.as_ref().is_none_or(|champion| *champion == p.champion)
+        (!view.trades || p.sale.is_some()) && permits(view.side, p) && view.champion.as_ref().is_none_or(|champion| *champion == p.champion)
     }).collect::<Vec<_>>();
     let pages = filtered.len().div_ceil(PAGE).max(1);
     view.page = view.page.min(pages - 1);
@@ -102,7 +111,19 @@ fn panel(view: &mut View) -> String {
         width:1120px; height:644px; color:#5a6475ff; stroke:1;
         back_color:#151922ff; rounding:Uniform {{rounding:12;}}
     "#);
-    layout += &label("title", 24, 14, 650, 25, "f1f2f5ff", "Purchase Timeline");
+    // A saved replay reads the original receipts, never simulated playback.
+    let title = if view.surface == "ingame" {
+        "Purchase Timeline · Original match"
+    } else {
+        "Purchase Timeline"
+    };
+    layout += &label("title", 24, 14, 462, 25, "f1f2f5ff", title);
+    if !filtered.is_empty() {
+        let spent = filtered.iter().map(|p| u64::from(p.gold)).sum::<u64>();
+        let saved = filtered.iter().filter_map(|p| p.sale.as_ref()).map(|s| u64::from(s.refund)).sum::<u64>();
+        let totals = if saved > 0 { format!("{spent} G net  ·  {saved} G refunded") } else { format!("{spent} G spent") };
+        layout += &label("totals", 500, 15, 450, 17, "edc879ff", &totals);
+    }
     layout += &button("close", 970, 14, 125, "Close", false);
     layout += &button("both", 24, 66, 130, "Both teams", view.side.is_none());
     layout += &button("blue", 162, 66, 130, "Blue team", view.side == Some(0));
@@ -110,8 +131,11 @@ fn panel(view: &mut View) -> String {
     let filter = view.champion.as_deref().map(|c| champion_name(&lang, c))
         .unwrap_or_else(|| "All champions".to_owned());
     layout += &button("champion", 460, 66, 294, &format!("{filter}  ›"), false);
+    if data.iter().any(|p|p.sale.is_some()) {
+        layout += &button("trades",772,66,175,"Swaps only",view.trades);
+    }
     for (name, x, w, title) in [("clock",24,78,"Time"), ("hero",112,200,"Champion"),
-        ("side",322,105,"Team"), ("equipment",445,262,"Item"), ("purchase",733,270,"Purchase"),
+        ("side",322,58,"Team"), ("equipment",ICON_X,ITEM_WIDTH + 40,"Item"), ("purchase",PURCHASE_X,245,"Purchase"),
         ("spent",989,110,"Gold spent")] {
         layout += &label(name, x, 111, w, 15, "a8b1c1ff", title);
     }
@@ -144,16 +168,36 @@ fn panel(view: &mut View) -> String {
         let _ = write!(layout, r#" #row{index}:color {{ x:16px;y:{y}px;width:1088px;height:39px;color:#{bg};ignore_event:true;rounding:Uniform{{rounding:6;}} }}"#);
         layout += &label(&format!("time{index}"), 24, y + 2, 78, 17, "e3e8f1ff", &format!("{}:{:02}", t / 60, t % 60));
         layout += &label(&format!("hero{index}"), 112, y + 2, 206, 17, "f1f2f5ff", &champion_name(&lang, &p.champion));
-        layout += &label(&format!("team{index}"), 322, y + 2, 100, 16, color, team);
+        layout += &label(&format!("team{index}"), 322, y + 2, 58, 16, color, team);
         let frame = super::options_dialog::escape(&p.item);
         let icon_y = y + 5;
-        let _ = write!(layout, r#" #icon{index}:image {{ x:445px; y:{icon_y}px;width:29px;height:29px;ignore_event:true; source:"asset/mlbb_items/aseprite_resources/ingame/item_icons_640X640";rect_tag:"{frame}"; }}"#);
-        layout += &label(&format!("item{index}"), 485, y + 2, 240, 17, "f1f2f5ff", item);
-        layout += &label(&format!("type{index}"), 733, y + 2, 277, 15, "bdc6d6ff", &format!("{method}{location}"));
+        let _ = write!(layout, r#" #icon{index}:image {{ x:{ICON_X}px; y:{icon_y}px;width:29px;height:29px;ignore_event:true; source:"asset/mlbb_items/aseprite_resources/ingame/item_icons_640X640";rect_tag:"{frame}"; }}"#);
+        if let Some(sale)=&p.sale {
+            let sold=crate::patches::text::item_name_in(&lang,&sale.sold)
+                .or_else(||crate::game_text::item_name(&lang,&sale.sold)).unwrap_or(&sale.sold);
+            let place = if p.field { "Field" } else { "Base" };
+            let reason = format!("{} · {place}",sale.reason);
+            for (id, x, width, first, second) in [
+                ("swap",ITEM_X,ITEM_WIDTH,item,format!("Sold {sold}")),
+                ("trade",PURCHASE_X,245,reason.as_str(),format!("{} G less {} G refund",sale.cost,sale.refund)),
+            ] {
+                for (line,text,color) in [(0,first,"f1f2f5ff"),(1,second.as_str(),"a8b1c1ff")] {
+                    let text=super::options_dialog::escape(text);
+                    let top=y+1+line*18;
+                    let _=write!(layout,r#" #{id}{index}_{line}:label {{ @"asset/base/style/main#label"; x:{x}px;y:{top}px;width:{width}px;height:18px;size:15;fit_width:true;align_y:Center;text:"{text}";color:#{color};ignore_event:true; }}"#);
+                }
+            }
+            layout += &label(&format!("net{index}"),989,y+2,110,16,"edc879ff",&format!("{} G net",p.gold));
+            continue;
+        }
+        layout += &label(&format!("item{index}"), ITEM_X, y + 2, ITEM_WIDTH, 17, "f1f2f5ff", item);
+        layout += &label(&format!("type{index}"), PURCHASE_X, y + 2, 245, 15, "bdc6d6ff", &format!("{method}{location}"));
         layout += &label(&format!("gold{index}"), 989, y + 2, 110, 17, "edc879ff", &format!("{} G", p.gold));
     }
     layout += &label("page", 24, 594, 425, 16, "a8b1c1ff",
-        &format!("{} purchases · Page {} of {pages}", filtered.len(), view.page + 1));
+        &format!("{} {} · Page {} of {pages}", filtered.len(),match (view.trades,filtered.len()) {
+            (true,1)=>"swap", (true,_)=>"swaps", (false,1)=>"purchase", (false,_)=>"purchases"
+        },view.page + 1));
     if view.page > 0 { layout += &button("previous", 800, 594, 135, "Previous", false); }
     if view.can_advance { layout += &button("next", 951, 594, 145, "Next", false); }
     layout.push('}');
@@ -208,8 +252,18 @@ pub(super) fn sync(ctx: &mut StableClient<'_>) {
         if view.seed != Some(seed) {
             view.data = None;
             view.seed = Some(seed);
+            view.trades = false;
+            view.champion = None;
+            view.page = 0;
+            view.side = None;
             view.lookup_delay = 0;
             view.dirty = true;
+        }
+        let version = purchase_timeline::version();
+        if view.version != version && live_result {
+            view.version = version;
+            view.lookup_delay = 0;
+            view.data = None;
         }
         if view.data.is_none() && view.lookup_delay == 0 {
             view.lookup_delay = 15;

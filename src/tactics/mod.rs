@@ -724,13 +724,8 @@ unsafe extern "C" fn cap_spawn(saved: *mut u64, _e: usize) -> u64 {
         let seed = safe_read_u64(provider as usize + O_PROVIDER_SEED).unwrap_or(0);
         let training = crate::build_config::is_test_match(seed);
         let own_team_only = crate::build_config::own_team_only_enabled();
-        let shared_pins_only = !training && !own_team_only && !is_live_match(provider, seed);
-        // The server may construct the same set before the client requests
-        // its viewer. Apply explicit shared pins in either copy, with a
-        // cheap exit when there are no saved item targets.
-        if shared_pins_only && !crate::build_config::any_item_pins() {
-            return;
-        }
+        // Both copies must see the effective role row before the first debit.
+        // A jungler or support can have a forced starter with no file entry.
         let _jungle = crate::jungle_mode::scope(seed);
         // (2) The champion.
         let mut name = [0; CHAMP_NAME_MAX];
@@ -745,12 +740,7 @@ unsafe extern "C" fn cap_spawn(saved: *mut u64, _e: usize) -> u64 {
         // membership is the only test.
         crate::build_config::set_athlete_lane(athlete_lane(athlete));
         let (owner, _owner_scope) = take_pin_owner(athlete);
-        let has_pins = if shared_pins_only {
-            crate::build_config::has_item_pins(champ)
-        } else {
-            crate::build_config::has_pins(champ)
-        };
-        if !has_pins {
+        if !crate::build_config::has_pins(champ) {
             return;
         }
         crate::own_team_log::line(|| {
@@ -816,8 +806,7 @@ unsafe extern "C" fn cap_spawn(saved: *mut u64, _e: usize) -> u64 {
                 continue;
             }
             // By key, vanilla included: name scan + recipe validation.
-            let idx =
-                slot_n_catalog_index(champ, si, |key| scan_catalog_index(cat_base, cat_len, key));
+            let idx = spawn_pin_at(champ, cat_base, cat_len, si as usize);
             let Some(t) = idx else {
                 crate::hook::build_status(&format!("pin/{champ}/{si}"), format!(
                     "could not resolve preset {:?} in catalog", crate::build_config::pinned_key_raw(champ, si as usize)
@@ -916,8 +905,26 @@ unsafe fn spawn_note_lineup(game: usize, athlete: usize) {
         crate::jungle_mode::match_start(seed, true);
     }
     let (owner,_scope)=take_pin_owner(athlete);
-    let choice=if !crate::build_config::own_team_only_enabled() || owner.is_some() || crate::build_config::is_test_match(seed) { crate::build_config::gear_for(&champion,athlete_lane(athlete).unwrap_or_default()) } else {crate::role_gear::Choice::disabled()};
-    crate::role_gear::seat(seed,side as usize,&champion,athlete_lane(athlete).unwrap_or_default(),choice);
+    let role = athlete_lane(athlete).unwrap_or_default();
+    let allowed = !crate::build_config::own_team_only_enabled()
+        || owner.is_some()
+        || crate::build_config::is_test_match(seed);
+    let choice = if allowed {
+        crate::build_config::gear_for(&champion, role)
+    } else if crate::multiplayer::active() {
+        // Keep the existing conservative network spawn policy.
+        crate::role_gear::Choice::disabled()
+    } else {
+        shared_seat_gear(role)
+    };
+    crate::role_gear::seat(seed, side as usize, &champion, role, choice);
+}
+
+// A replay can skip the purchase callback for a non-owner. Its initial
+// metadata must agree with the generic route used on a later shop visit.
+// Never read the owner's champion overrides for this branch.
+fn shared_seat_gear(role: crate::build_config::Role) -> crate::role_gear::Choice {
+    crate::first_slot_rules::apply(crate::role_gear::Choice::shared_default(), role)
 }
 // Where Smart Builds' boots in slot `si` go when a pin lands there: the next
 // slot no pin holds, else `None` when an open 5th or 6th will get them as it
@@ -975,9 +982,10 @@ unsafe fn spawn_paste_pinned_build(
     let Some(pinned) = crate::build_config::pinned_build(champ, &row, &held) else {
         return;
     };
+    let rule = crate::item_tiers::rule();
     let indices: Option<Vec<u64>> = pinned
         .iter()
-        .map(|key| scan_catalog_index(cat_base, cat_len, key.as_bytes()))
+        .map(|key| scan_catalog_index(cat_base, cat_len, spawn_target(key, rule).as_bytes()))
         .collect();
     let Some(indices) = indices.filter(|indices| indices.len() == blen as usize) else {
         return;
@@ -987,8 +995,24 @@ unsafe fn spawn_paste_pinned_build(
     }
 }
 
-// The player's pin for build slot `slot`, as a catalog index, for `cap_spawn`.
+// A spawn can reapply a saved pin after the shop has already capped its
+// target. Keep the restriction at this write boundary too. No change to
+// the stored key, Control selections, or equipment in the inventory.
+fn spawn_target(key: &str, rule: crate::item_tiers::Rule) -> std::borrow::Cow<'_, str> {
+    if rule == crate::item_tiers::Rule::NoRadiants {
+        if let Some(base) = crate::item_tiers::legendary_of(key) {
+            return std::borrow::Cow::Owned(base);
+        }
+    }
+    std::borrow::Cow::Borrowed(key)
+}
+
 unsafe fn spawn_pin_at(champ: &str, cat_base: usize, cat_len: u64, slot: usize) -> Option<u64> {
+    let rule = crate::item_tiers::rule();
+    if rule == crate::item_tiers::Rule::NoRadiants {
+        let key = slot_n_item_key(champ, slot as u8)?;
+        return scan_catalog_index(cat_base, cat_len, spawn_target(&key, rule).as_bytes());
+    }
     slot_n_catalog_index(champ, slot as u8, |key| {
         scan_catalog_index(cat_base, cat_len, key)
     })
@@ -1816,10 +1840,162 @@ unsafe fn extra_slot_pick(
         })
 }
 
+// Some native plans already name a recipe part as a destination before
+// the first shop decision. A committed part then consumes an entire slot.
+// Only rewrite known MLBB components, never another mod's unknown key.
+fn component_destination(key: &str) -> bool {
+    crate::mlbb::catalog_rows().any(|(name, _, tier, _, _)| name == key && tier < 4)
+}
+
+fn same_equipment(a: &str, b: &str) -> bool {
+    let a = a.strip_prefix("mythical_").unwrap_or(a);
+    let b = b.strip_prefix("mythical_").unwrap_or(b);
+    // A second automatic pair can arrive with a different native index
+    // after a support's opening is forced. Treat completed pairs as one
+    // family when repairing the route and ranking replacement targets.
+    // Starter boots remain a component, not a finished destination.
+    a == b || (crate::role_gear::is_completed_boot(a) && crate::role_gear::is_completed_boot(b))
+}
+
+fn may_replan(slot: usize, owned: usize, picked: u64, target: u64, pin: Option<u64>) -> bool {
+    slot >= owned && picked & (1 << slot) == 0 && pin != Some(target)
+}
+
+#[cfg(test)]
+mod destination_tests {
+    use super::*;
+
+    #[test]
+    fn generic_replay_seat_uses_auto_blessing_only_on_support() {
+        use crate::build_config::Role;
+        use crate::role_gear::{resolved_for_role, Roam};
+        let shared = shared_seat_gear(Role::Support);
+        assert_eq!(shared.roam, Roam::Auto);
+        assert_eq!(resolved_for_role("pyromancer", Role::Support, shared.roam), Roam::Encourage);
+        assert_eq!(resolved_for_role("pyromancer", Role::Jungle, shared.roam), Roam::None);
+        assert_eq!(resolved_for_role("pyromancer", Role::Support, Roam::None), Roam::None);
+    }
+
+    #[test]
+    fn replay_spawn_keeps_the_base_pin_under_no_mythicals() {
+        use crate::item_tiers::Rule::*;
+        let key = "mythical_hunter_strike";
+        assert_eq!(spawn_target(key, NoRadiants), "hunter_strike");
+        assert_eq!(spawn_target("hunter_strike", NoRadiants), "hunter_strike");
+        assert_eq!(spawn_target("warrior_boots", NoRadiants), "warrior_boots");
+        assert_eq!(spawn_target(key, AllRadiants), key);
+        assert_eq!(spawn_target(key, FirstItemRadiant), key);
+    }
+
+    #[test]
+    fn reserve_equipment_across_both_tiers() {
+        assert!(same_equipment("fleeting_time", "mythical_fleeting_time"));
+        assert!(same_equipment("mythical_fleeting_time", "fleeting_time"));
+        assert!(same_equipment("mythical_fleeting_time", "mythical_fleeting_time"));
+        assert!(!same_equipment("fleeting_time", "mythical_winter_crown"));
+        assert!(!same_equipment("windtalker", "mythical_legacy_windtalker"));
+    }
+
+    #[test]
+    fn automatic_boot_targets_share_one_finished_slot() {
+        assert!(same_equipment("magic_shoes", "rapid_boots"));
+        assert!(same_equipment("wizard_boots", "boots_of_tranquility"));
+        assert!(!same_equipment("magic_shoes", "boots"));
+        assert!(!same_equipment("magic_shoes", "courage_bulwark"));
+        assert!(!same_equipment("boots", "rapid_boots"));
+    }
+
+    #[test]
+    fn native_parts_are_not_finished_targets() {
+        for key in ["hunters_knife", "expert_gloves", "boots", "magic_wand",
+                    "iron_hunting_bow", "windforged_core"] {
+            assert!(component_destination(key), "{key}");
+        }
+        for key in ["ice_force", "warrior_boots", "brute_force_breastplate",
+                    "mythical_endless_battle", "another_mod"] {
+            assert!(!component_destination(key), "{key}");
+        }
+    }
+
+    #[test]
+    fn purchased_pinned_and_control_choices_survive_route_repair() {
+        assert!(!may_replan(0, 1, 0, 90, None));
+        assert!(!may_replan(2, 1, 4, 90, None));
+        assert!(!may_replan(3, 1, 0, 90, Some(90)));
+        assert!(may_replan(3, 1, 4, 90, None));
+    }
+}
+
+// The native route can contain both a recipe part and its final item.
+// Moving the starter to the front would let component repair replace it
+// with an unrelated target, delaying the forced purchase.
+fn role_destination(key: &str, boots: bool) -> bool {
+    if boots {
+        crate::role_gear::is_completed_boot(key)
+    } else {
+        crate::role_gear::is_jungle_key(key)
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn retribution_opening_uses_finished_boot_before_component_repair() {
+    let names = ["unknown", "fleeting_time", "boots", "rapid_boots", "warrior_boots"];
+    let finished = |i: u64| role_destination(names[i as usize], true);
+    let mut plan = [0, 1, 2, 3];
+    restore_role_opening(&mut plan, &[None; 4], 0, 4, finished);
+    assert_eq!(plan, [3, 1, 2, 0]);
+    let mut only_part = [2, 1, 0];
+    restore_role_opening(&mut only_part, &[None; 3], 0, 4, finished);
+    assert_eq!(only_part, [4, 1, 0]);
+    assert!(!role_destination("boots", true));
+    assert!(!role_destination("rapid_boots", false));
+    assert!(role_destination("raptor_machete", false));
+}
+
+// The first league worker can plan before the career's role policy is
+// available. Reconcile automatic slots once, before the first shop debit.
+// A moved target must not displace a pin or a Control choice.
+fn restore_role_opening(
+    slots: &mut [u64], pins: &[Option<u64>], picked: u64, target: u64,
+    same_family: impl Fn(u64) -> bool,
+) {
+    if slots.is_empty() || picked != 0 || pins.len() != slots.len()
+        || pins[0].is_some() || same_family(slots[0])
+    {
+        return;
+    }
+    if let Some(at) = slots.iter().position(|&item| same_family(item)) {
+        if pins[at].is_none() {
+            slots.swap(0, at);
+        }
+    } else {
+        slots[0] = target;
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn late_role_policy_respects_control_pins_and_existing_boots() {
+    let mut items = [10, 20, 30, 42];
+    let boot = |key: u64| key >= 40;
+    restore_role_opening(&mut items, &[None; 4], 2, 41, boot);
+    restore_role_opening(&mut items, &[Some(10), None, None, None], 0, 41, boot);
+    restore_role_opening(&mut items, &[None, None, None, Some(42)], 0, 41, boot);
+    assert_eq!(items, [10, 20, 30, 42]);
+    restore_role_opening(&mut items, &[None; 4], 0, 41, boot);
+    assert_eq!(items, [42, 20, 30, 10]);
+    restore_role_opening(&mut items, &[None; 4], 0, 41, boot);
+    assert_eq!(items, [42, 20, 30, 10]);
+    items[0] = 17;
+    restore_role_opening(&mut items, &[None; 4], 0, 41, boot);
+    assert_eq!(items, [41, 20, 30, 10]);
+}
+
 // Training and post-draft pins can leave a final in an automatic slot after
 // it has already been assigned to another slot. Keep purchased slots and
 // manual overrides, and rank any replacement like an extra slot.
-unsafe fn repair_automatic_duplicates(
+unsafe fn repair_automatic_targets(
     ctx: usize,
     buyer: Buyer,
     champion: &str,
@@ -1827,6 +2003,7 @@ unsafe fn repair_automatic_duplicates(
     owned: usize,
     picked: u64,
     designate: bool,
+    growing: bool,
 ) {
     let pins = if designate {
         (0..slots.len())
@@ -1835,20 +2012,56 @@ unsafe fn repair_automatic_duplicates(
     } else {
         vec![None; slots.len()]
     };
+    if growing && owned == 0 && picked == 0 && !crate::multiplayer::active() {
+        use crate::build_config::Role;
+        if let Some(role @ (Role::Jungle | Role::Support)) = athlete_lane(buyer.athlete) {
+            let choice = if designate {
+                crate::build_config::gear_for(champion, role)
+            } else {
+                crate::role_gear::Choice::shared_default()
+            };
+            let choice = crate::first_slot_rules::apply(choice, role);
+            if choice.jungle_first || choice.roam_first {
+                let row = crate::role_gear::roaming_first_row(champion, role, choice, &[]);
+                if let Some(key) = row.first().and_then(Option::as_deref) {
+                    if let Some(target) = scan_idx_cached(ctx, key.as_bytes()) {
+                        let boots = crate::role_gear::is_completed_boot(key);
+                        restore_role_opening(slots, &pins, picked, target, |index| {
+                            catalog_name_at(ctx, index).is_some_and(|k| role_destination(&k, boots))
+                        });
+                    }
+                }
+            }
+        }
+    }
     for slot in owned..slots.len() {
         let index = slots[slot];
-        if picked & (1 << slot) != 0 || pins[slot] == Some(index) {
+        if !may_replan(slot, owned, picked, index, pins[slot]) {
             continue;
         }
-        let repeats = slots[..slot].contains(&index)
-            || pins.iter().skip(slot + 1).any(|pin| *pin == Some(index));
-        if !repeats {
+        // Check automatic targets at expansion. A base item and its
+        // Mythical upgrade occupy the same slot even when their catalog
+        // indices differ. A later pin has priority over an automatic pick.
+        let name = catalog_name_at(ctx, index);
+        let conflicts = |other: &u64| {
+            *other == index || name.as_deref().is_some_and(|key|
+                catalog_name_at(ctx, *other).is_some_and(|k| same_equipment(key, &k)))
+        };
+        let repeats = slots[..slot].iter().any(conflicts)
+            || pins.iter().skip(slot + 1).flatten().any(conflicts);
+        let part = growing && name.as_deref().is_some_and(component_destination);
+        if !repeats && !part {
             continue;
         }
         let mut taken = slots.to_vec();
-        taken.remove(slot);
-        taken.push(index);
-        if let Some(replacement) = extra_slot_pick(ctx, buyer, champion, slot, &taken, false) {
+        if growing {
+            // An unresolved part cannot satisfy a boots or jungle rule.
+            taken.retain(|&i| !catalog_name_at(ctx, i).is_some_and(|key| component_destination(&key)));
+        }
+        // Honour the seat's gear choices and reserve late pins during
+        // component repair. A clashing pin was already handled above.
+        let use_settings = designate && pins[slot].is_none();
+        if let Some(replacement) = extra_slot_pick(ctx, buyer, champion, slot, &taken, use_settings) {
             slots[slot] = replacement;
             crate::own_team_log::line(|| format!(
                 "repair: seed={} {champion} slot={slot} target={index} replacement={replacement}",
@@ -1935,20 +2148,6 @@ unsafe fn later_pins(ctx: usize, champ: &str, from: usize) -> Vec<u64> {
         .collect()
 }
 
-// What the slots before this one have spent of the Smart Builds budgets; an
-// index the scan cannot name adds nothing.
-unsafe fn spent_budget(
-    ctx: usize,
-    fit: crate::smart_builds::Fit,
-    taken: &[u64],
-) -> crate::smart_builds::Budget {
-    let keys: Vec<String> = taken
-        .iter()
-        .filter_map(|&index| catalog_name_at(ctx, index))
-        .collect();
-    crate::smart_builds::Budget::spent(keys.iter().map(String::as_str), fit)
-}
-
 // The athlete a build slot is being filled for, and the seed of its match.
 #[derive(Clone, Copy)]
 struct Buyer {
@@ -1985,9 +2184,13 @@ unsafe fn auto_extra_pick(
     } else {
         fit
     };
-    let budget = spent_budget(ctx, rule_fit, &spoken);
+    // Check both tiers for cached, ranked and fallback picks. Count each
+    // actual destination just once when computing Smart Builds budgets.
+    let keys: Vec<_> = spoken.iter().filter_map(|&i| catalog_name_at(ctx, i)).collect();
+    let budget = crate::smart_builds::Budget::spent(keys.iter().map(String::as_str), rule_fit);
+    let free = |candidate: &str| !keys.iter().any(|key| same_equipment(key, candidate));
     let allowed = |candidate: &str| {
-        crate::jungle_mode::current().allows(candidate)
+        free(candidate) && crate::jungle_mode::current().allows(candidate)
             && (gear.jungle!=crate::role_gear::Jungle::None || !crate::role_gear::is_jungle_key(candidate))
             && suits.rejects(candidate).is_none()
             && budget.suits_champion(candidate)
@@ -2000,7 +2203,7 @@ unsafe fn auto_extra_pick(
         // starter item behind a pinned first slot.
         .or_else(|| {
             pick_candidate(ctx, u64::MAX, &spoken, champ, |candidate| {
-                !(fit.off_role_jungle_item(candidate) || rule_fit.skips_starter(candidate))
+                free(candidate) && !(fit.off_role_jungle_item(candidate) || rule_fit.skips_starter(candidate))
                     && crate::jungle_mode::current().allows(candidate)
             && (gear.jungle!=crate::role_gear::Jungle::None || !crate::role_gear::is_jungle_key(candidate))
             })
@@ -2480,10 +2683,32 @@ fn control_picks(key: [u64; 3], owned: u64, build: &[u64]) -> u64 {
     };
     build
         .iter()
-        .zip(&left.slots)
+        .take(6)
         .enumerate()
-        .filter(|(_, (now, was))| now != was)
+        // An appended target is also an external choice. A zip comparison
+        // used to drop every slot beyond the previous build length.
+        .filter(|(slot, now)| left.slots.get(*slot) != Some(*now))
         .fold(left.picked, |picked, (slot, _)| picked | (1 << slot))
+}
+
+#[cfg(test)]
+#[test]
+fn control_changes_protect_modified_and_appended_targets_per_copy() {
+    let key = [991112, 7, 0x20000];
+    let mut slots = vec![1, 2, 3, 4, 5];
+    note_left_build(key, slots.clone(), 0);
+    assert_eq!(control_picks(key, 1, &slots), 0);
+    slots[0] = 11;
+    slots.push(12);
+    let mask = control_picks(key, 1, &slots);
+    assert_eq!(mask, 0b100001);
+    note_left_build(key, slots.clone(), mask);
+    assert_eq!(control_picks(key, 6, &slots), mask);
+    slots[3] = 9;
+    assert_eq!(control_picks(key, 6, &slots), 0b101001);
+    assert_eq!(control_picks(key, 0, &slots), 0);
+    assert_eq!(control_picks([key[0], 8, key[2]], 6, &slots), 0);
+    assert_eq!(control_picks([key[0], key[1], 0x30000], 6, &slots), 0);
 }
 
 // Remembers what a full pass left in a build, with the picks found in it.
@@ -2607,7 +2832,11 @@ unsafe extern "C" fn buy_replace_ctx(saved: *mut u64, rsp_entry: usize) -> u64 {
         let role=athlete_lane(athlete).unwrap_or_default();
         if let Some(side)=safe_read_u64(athlete+O_ATHLETE_TEAM) {
             let allowed=!crate::build_config::own_team_only_enabled() || is_player;
-            let choice=if allowed {crate::build_config::gear_for(champ,role)}else{crate::first_slot_rules::apply(crate::role_gear::Choice::shared_default(),role)};
+            let choice = if allowed {
+                crate::build_config::gear_for(champ, role)
+            } else {
+                shared_seat_gear(role)
+            };
             crate::role_gear::seat(seed_r9,side as usize,champ,role,choice);
             if is_live && role==crate::build_config::Role::Support {
                 crate::hook::build_status(&format!("roaming/seat/{side}"),format!("champion={champ} role={role:?} owned_scope={allowed} choice={:?} first={} owned={owned}",choice.roam,choice.roam_first));
@@ -2676,7 +2905,7 @@ unsafe extern "C" fn buy_replace_ctx(saved: *mut u64, rsp_entry: usize) -> u64 {
         }
         // Composition Test bypasses decide_build, and career players can edit
         // their pins after the draft has decided the initial builds.
-        if is_player || (!own_team_only && is_live) {
+        if is_player || !own_team_only {
             let ctx012 = rd_u64(rsp_entry + BUY_ENTRY_CTX) as usize;
             let bptr = rd_u64(athlete + O_ATHLETE_BUILD_PTR) as usize;
             let blen = rd_u64(athlete + O_ATHLETE_BUILD_LEN);
@@ -2831,9 +3060,9 @@ unsafe extern "C" fn buy_replace_ctx(saved: *mut u64, rsp_entry: usize) -> u64 {
                 // Every simulation grows the native route before its first
                 // purchase. Clean up its automatic repeats then so the
                 // server and viewer do not start with different targets.
-                if is_training || ((grow || is_live || is_player) && repeated_target()) {
-                    repair_automatic_duplicates(ctx, Buyer { athlete, seed: seed_r9 },
-                        champ, &mut slots, owned as usize, picked, designate);
+                if grow || is_training || ((is_live || is_player) && repeated_target()) {
+                    repair_automatic_targets(ctx, Buyer { athlete, seed: seed_r9 },
+                        champ, &mut slots, owned as usize, picked, designate, grow);
                     for (si, &index) in slots.iter().enumerate().skip(owned as usize) {
                         if rd_u64(ptr + si * 8) != index && writable(ptr + si * 8, 8) {
                             wr_u64(ptr + si * 8, index);

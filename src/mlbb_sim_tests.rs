@@ -1209,3 +1209,99 @@ fn runner_waits_for_the_idle_window_and_ends_on_damage() {
     host.run(|sim| gear.on_damaged(sim, 0, 0, 1, 40, DamageTypeV1::Ad, AttackTypeV1::BaseAttack, false));
     assert!(host.state.removed_buffs.iter().any(|(_, removed)| removed == name));
 }
+
+#[test]
+fn exchange_does_not_transfer_revival_to_crown_or_refresh_rebought_immortality() {
+    for myth in [false, true] {
+        let mut host = Host::new();
+        host.state.inventory = vec!["immortality".into()];
+        let mut old = make("immortality",false,None);
+        host.run(|sim| {
+            rules::on_match_start(sim);
+            simulate_immortal(&mut old, sim);
+            rules::note_immortal_hit(crate::heal_shield_power::game_of(sim),0,0,1,0,1);
+            simulate_immortal(&mut old, sim);
+            assert!(rules::immortal_recovery_pending(sim,0));
+        });
+        assert_eq!(host.state.banishes.len(),1);
+        host.state.tick=ticks(2.5);
+        host.run(|sim|simulate_immortal(&mut old,sim));
+        let until=old.ready;
+        assert!(until>host.state.tick);
+        crate::swaps::trading(true);
+        let mut crown=make("winter_crown",false,None);
+        let carry=old.on_upgrade("winter_crown");
+        crown.on_upgraded_from("immortality",carry);
+        crate::swaps::trading(false);
+        assert_eq!(carry,0);
+        assert_eq!(crown.ready,0);
+        host.state.inventory=vec!["winter_crown".into()];
+        host.state.tick+=30;
+        host.run(|sim|rules::on_match_tick(sim));
+        host.state.hp[0] = 250;
+        host.state.targetable = true;
+        host.run(|sim| crown.update(sim, 0, 0));
+        assert_eq!(host.state.banish_visuals.last().unwrap().0, "mlbb_winter_frozen");
+        assert_eq!(host.state.banishes.len(), 2);
+        host.state.tick += ticks(2.5);
+        host.state.targetable = true;
+        host.run(|sim| crown.update(sim, 0, 0));
+        assert_eq!(host.state.banishes.len(), 2);
+        let mut rebought=make("immortality",myth,None);
+        host.state.inventory=vec![rebought.key()];
+        host.state.tick=until-1;
+        host.run(|sim| {
+            rules::on_match_tick(sim);
+            simulate_immortal(&mut rebought,sim);
+            assert_eq!(rebought.ready,until);
+            assert_eq!(rules::note_immortal_hit(crate::heal_shield_power::game_of(sim),0,sim.tick(),1000,0,1200),1200);
+        });
+        host.state.tick=until;
+        host.run(|sim| {
+            rules::on_match_tick(sim);
+            simulate_immortal(&mut rebought,sim);
+            assert_eq!(rules::note_immortal_hit(crate::heal_shield_power::game_of(sim),0,sim.tick(),1000,0,1200),999);
+            simulate_immortal(&mut rebought,sim);
+        });
+        assert_eq!(host.state.banishes.len(),3);
+    }
+}
+
+#[test]
+fn selling_immortality_and_rebuying_a_new_copy_retains_the_original_deadline() {
+    let mut host = Host::new();
+    host.state.inventory = vec!["immortality".into()];
+    host.state.hp[0] = 1;
+    let mut original = make("immortality", false, None);
+    host.run(|s| {
+        simulate_immortal(&mut original, s);
+        rules::note_immortal_hit(crate::heal_shield_power::game_of(s), 0, 0, 1, 0, 1);
+        simulate_immortal(&mut original, s);
+    });
+    let deadline = original.ready;
+    assert_eq!(deadline, ticks(210.));
+    host.state.tick = ticks(2.5);
+    host.run(|s| simulate_immortal(&mut original, s));
+    assert_eq!(host.state.banishes.len(), 1);
+    assert_eq!(host.state.shields.len(), 1);
+    host.state.inventory.clear();
+    drop(original);
+    host.state.tick += 1;
+    host.run(|s| assert_eq!(rules::item_ready(s, 0, "immortality"), deadline));
+    host.state.buffs.clear();
+    host.state.tick += 10;
+    host.state.inventory = vec!["immortality".into()];
+    let mut rebought = make("immortality", false, None);
+    host.run(|s| simulate_immortal(&mut rebought, s));
+    assert_eq!(rebought.ready, deadline);
+    host.state.tick = deadline - 1;
+    host.state.inventory = vec!["mythical_immortality".into()];
+    let mut upgrade = make("immortality", true, None);
+    host.run(|s| simulate_immortal(&mut upgrade, s));
+    assert_eq!(upgrade.ready, deadline);
+    assert!(host.state.buffs.iter().all(|b| b.name() != visuals::IMMORTALITY_READY));
+    assert_eq!(host.state.banishes.len(), 1);
+    host.state.tick = deadline;
+    host.run(|s| simulate_immortal(&mut upgrade, s));
+    assert!(host.state.buffs.iter().any(|b| b.name() == visuals::IMMORTALITY_READY));
+}

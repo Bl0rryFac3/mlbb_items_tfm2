@@ -12,7 +12,7 @@ const CELLS: [(&str, Mode); 2] = [
 
 const SOURCE: &str = r#"
 mlbb_jungle_equipment:empty {
-    width:1160px; height:60px;
+    width:1160px; height:40px;
     #header:label {
         @"asset/base/style/main#label";
         width:240px; height:40px; align_y:Center; size:16; text:"Jungle Equipment";
@@ -26,11 +26,7 @@ mlbb_jungle_equipment:empty {
         #classic:color_selectable { @"asset/base/style/main#strategy_option"; width:423px; height:32px; }
         #retribution:color_selectable { @"asset/base/style/main#strategy_option"; width:423px; height:32px; }
     }
-    #summary:label {
-        @"asset/base/style/main#label";
-        x:255px; y:42px; width:852px; height:16px; align_y:Center;
-        size:13; color:#9da8baff; ignore_event:true;
-    }
+
 }
 "#;
 
@@ -82,12 +78,4 @@ pub(super) fn sync(ctx: &mut StableClient<'_>, parent: &str, visible: bool) {
             &format!(r#"{style} text:"{}";"#, cell_mode.label()),
         );
     }
-    let note = if multiplayer {
-        "Multiplayer uses Classic Jungle for compatibility."
-    } else if locked {
-        "Open a career between matches to change jungle equipment."
-    } else {
-        "Saved for this career. Applies when the next match starts."
-    };
-    ctx.ui_set_properties(&format!("{row}.summary"), &format!(r#"text:"{note}";"#));
 }

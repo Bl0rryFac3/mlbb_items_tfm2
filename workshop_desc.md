@@ -1,1 +1,1 @@
-MLBB Items v1.6.0 for Teamfight Manager 2 v0.7.4. Six-slot builds, Mythical upgrades, a Passive Editor, Build Stats, and new item effects. Based on shirograhm’s Riot Games Item Expansion Pack.
+MLBB Items v1.11.0 for Teamfight Manager 2 v0.8.0 on Windows. Six-slot builds, optional late-game swaps and itemized refunds in Purchase Timeline. Swaps are off by default and disabled in multiplayer. Saved replays can show the wrong winner. Check the original Match Result. Based on shirograhm’s Riot Games Item Expansion Pack.

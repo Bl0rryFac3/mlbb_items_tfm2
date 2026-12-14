@@ -487,6 +487,7 @@ pub(crate) fn start(sim: &StableSim<'_>) {
     recognize_training_at_start(sim, seed, origin);
     let at_start = sim.tick() <= 1
         && (crate::build_config::is_test_match(seed)
+            || crate::shop_mode::league_start(sim)
             || matches!(origin, Some(SimOriginKindV1::ServerPresim | SimOriginKindV1::ClientMatchView
                 | SimOriginKindV1::ClientSpectate | SimOriginKindV1::Tool)));
     let mut game = Game {
@@ -716,7 +717,14 @@ pub(crate) fn tick(sim: &mut StableSim<'_>) {
         // The heal hook reads the match's current inventory even when the
         // boots' own item callback has not refreshed before a heal lands.
         crate::mlbb::rules::note_boot_healing(sim, id, &keys);
+        let had_boots = c.boots;
         c.boots = boot(&keys);
+        if c.boots && !had_boots && c.lane == Some(LaneV1::Support) {
+            crate::purchase_timeline::trace(|| format!(
+                "roam boots seed={} origin={:?} tick={now} team={} bound={} choice={:?}",
+                g.seed, sim.sim_origin().map(|o| o.kind), c.team, c.bound, c.choice.roam
+            ));
+        }
         let delta_assists = p.assists().saturating_sub(c.assists);
         let delta_kills = p.kills().saturating_sub(c.kills);
         c.assists = p.assists();
@@ -925,7 +933,15 @@ pub(crate) fn tick(sim: &mut StableSim<'_>) {
         let c = g.carriers.get_mut(&id).unwrap();
         let (cursor, aids) = crate::mlbb::rules::aid_events(sim, id, c.aid_cursor);
         c.aid_cursor = cursor;
-        if !c.boots
+        // Advance the aid cursor even while no aura can fire. Only scan
+        // nearby allies for effects that will consume the list this tick.
+        let needs_allies = match c.choice.roam {
+            Roam::Encourage => true,
+            Roam::Conceal => now >= c.conceal_at,
+            Roam::Favor => now >= c.favor_at && !aids.is_empty(),
+            _ => false,
+        };
+        if !c.boots || !needs_allies
             || !sim.get_entity(id).is_some_and(|e| e.is_alive())
         {
             continue;

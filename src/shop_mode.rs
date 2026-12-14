@@ -1,8 +1,12 @@
 //! Career purchase policy, frozen for a set when its simulation starts.
+mod legacy;
 use std::{
     cell::Cell,
     collections::{HashMap, VecDeque},
-    sync::{atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering}, Mutex},
+    sync::{
+        atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering},
+        Mutex,
+    },
 };
 
 use mod_api_stable::{SimOriginKindV1, StableClient, StableCommand, StableServerCtx, StableSim};
@@ -10,7 +14,64 @@ use mod_api_stable::{SimOriginKindV1, StableClient, StableCommand, StableServerC
 const SETTING: &str = "mlbb_item_purchases_v1";
 const HISTORY: &str = "mlbb_anywhere_sets_v1";
 const COMMAND: &str = "mlbb_items.save_purchase_mode";
-const NO_SELECTION: u8 = 2;
+const NO_SELECTION: u8 = 255;
+const SWAP_SETTING: &str = "mlbb_late_swaps_v1";
+// V2 records the policy, not which opening wallet the host actually supplied.
+// Keep its shape readable by RC9 and store opening observations separately.
+const OPENINGS: &str = "mlbb_set_openings_v1";
+const POLICIES: &str = "mlbb_set_policies_v2";
+const SWAP_HISTORY: &str = "mlbb_swap_sets_v1";
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[repr(u8)]
+pub(crate) enum Swaps {
+    #[default]
+    Off,
+    Conservative,
+    Adaptive,
+}
+
+impl Swaps {
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            Self::Off => "Off",
+            Self::Conservative => "Conservative",
+            Self::Adaptive => "Adaptive",
+        }
+    }
+
+    fn decode(n: u8) -> Self {
+        match n {
+            1 => Self::Conservative,
+            2 => Self::Adaptive,
+            _ => Self::Off,
+        }
+    }
+
+    fn load(text: Option<&str>) -> Self {
+        match text {
+            Some("Conservative") => Self::Conservative,
+            Some("Adaptive") => Self::Adaptive,
+            _ => Self::Off,
+        }
+    }
+
+    pub(crate) fn permits(self, field: bool, anywhere: bool) -> bool {
+        self != Self::Off && (!field || (self == Self::Adaptive && anywhere))
+    }
+}
+
+static SWAPS: AtomicU8 = AtomicU8::new(0);
+static SWAP_REQUEST: AtomicU8 = AtomicU8::new(NO_SELECTION);
+static SWAP_PENDING: AtomicU8 = AtomicU8::new(NO_SELECTION);
+
+pub(crate) fn swaps() -> Swaps {
+    Swaps::decode(SWAPS.load(Ordering::Acquire))
+}
+
+pub(crate) fn request_swaps(mode: Swaps) {
+    SWAP_REQUEST.store(mode as u8, Ordering::Release);
+}
 const SET_LIMIT: usize = 2048;
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -36,7 +97,11 @@ impl Mode {
     }
 
     fn load(text: Option<&str>) -> Self {
-        if text == Some("anywhere") { Self::Anywhere } else { Self::Fountain }
+        if text == Some("anywhere") {
+            Self::Anywhere
+        } else {
+            Self::Fountain
+        }
     }
 }
 
@@ -50,27 +115,55 @@ static ANYWHERE: AtomicBool = AtomicBool::new(false);
 #[derive(Default)]
 struct SetModes {
     modes: HashMap<u64, Mode>,
+    swaps: HashMap<u64, Swaps>,
+    opening: HashMap<u64, usize>,
+    legacy: legacy::Index,
     order: VecDeque<u64>,
     revision: u64,
     persisted: u64,
 }
 
 impl SetModes {
-    fn insert(&mut self, seed: u64, mode: Mode) -> Mode {
+    fn restore_wallet(&self, seed: u64, replay_id: u64) -> bool {
+        if self.modes.contains_key(&seed) {
+            self.correct_replay_wallet(seed)
+        } else {
+            self.legacy.matches(seed, replay_id)
+        }
+    }
+
+    fn correct_replay_wallet(&self, seed: u64) -> bool {
+        seed != 0 && self.modes.contains_key(&seed)
+            && self.opening.get(&seed).copied().unwrap_or(crate::utils::match_rules::START_GOLD)
+                == crate::utils::match_rules::START_GOLD
+    }
+
+    fn note_opening(&mut self, seed: u64, gold: usize) {
+        if self.modes.contains_key(&seed) && !self.opening.contains_key(&seed) {
+            self.opening.insert(seed, gold);
+            self.revision += 1;
+        }
+    }
+
+    fn insert(&mut self, seed: u64, mode: Mode, swap: Swaps) -> Mode {
         if let Some(&known) = self.modes.get(&seed) {
             return known;
         }
         self.modes.insert(seed, mode);
         self.order.push_back(seed);
-        let mut changed = mode == Mode::Anywhere;
+        if swap != Swaps::Off {
+            self.swaps.insert(seed, swap);
+        }
         if self.order.len() > SET_LIMIT {
             if let Some(old) = self.order.pop_front() {
-                changed |= self.modes.remove(&old) == Some(Mode::Anywhere);
+                self.opening.remove(&old);
+                self.swaps.remove(&old);
+                self.modes.remove(&old);
             }
         }
-        if changed {
-            self.revision += 1;
-        }
+        // Even the default policy establishes that this was a modded set.
+        // Replays rely on this record to restore the starting wallet.
+        self.revision += 1;
         mode
     }
 }
@@ -81,7 +174,11 @@ thread_local! {
 }
 
 pub(crate) fn selected() -> Mode {
-    if MODE.load(Ordering::Acquire) == 1 { Mode::Anywhere } else { Mode::Fountain }
+    if MODE.load(Ordering::Acquire) == 1 {
+        Mode::Anywhere
+    } else {
+        Mode::Fountain
+    }
 }
 
 pub(crate) fn editable(ctx: &StableClient<'_>) -> bool {
@@ -102,9 +199,77 @@ fn publish(mode: Mode) {
     }
 }
 
+// TFM2 0.8 can schedule the first league worker before on_server_start.
+// Wait once, outside all match locks, only for a career-sized unknown start.
+// A standalone simulation without a server must also be able to proceed.
+struct CareerGate {
+    ready: AtomicBool,
+    lock: Mutex<()>,
+    changed: std::sync::Condvar,
+}
+
+impl CareerGate {
+    const fn new() -> Self {
+        Self {
+            ready: AtomicBool::new(false),
+            lock: Mutex::new(()),
+            changed: std::sync::Condvar::new(),
+        }
+    }
+
+    fn set(&self, ready: bool) {
+        let _guard = self.lock.lock().unwrap_or_else(|e| e.into_inner());
+        self.ready.store(ready, Ordering::Release);
+        if ready {
+            self.changed.notify_all();
+        }
+    }
+
+    fn wait(&self, budget: std::time::Duration) -> bool {
+        let guard = self.lock.lock().unwrap_or_else(|e| e.into_inner());
+        let _waited = self.changed.wait_timeout_while(guard, budget, |_| {
+            !self.ready.load(Ordering::Acquire)
+        }).unwrap_or_else(|e| e.into_inner());
+        self.ready.load(Ordering::Acquire)
+    }
+}
+
+static CAREER: CareerGate = CareerGate::new();
+
+pub(crate) fn publish_career() {
+    CAREER.set(true);
+    crate::purchase_timeline::trace(|| format!(
+        "career ready policy={:?} tier={:?} jungle={:?}", swaps(),
+        crate::item_tiers::rule(), crate::jungle_mode::career()
+    ));
+}
+
+pub(crate) fn league_start(sim: &StableSim<'_>) -> bool {
+    sim.tick() == 0
+        && sim.sim_origin().is_some_and(|o| SimOriginKindV1::from_code(o.kind) == Some(SimOriginKindV1::Unknown))
+        && sim.player_count() == 10
+        && sim.player_at(0).is_some_and(|p| p.gold() == crate::utils::match_rules::START_GOLD)
+        && !crate::build_config::is_test_match(crate::role_gear::simulation_seed(sim))
+        && !crate::multiplayer::active()
+}
+
+pub(crate) fn before_opening(sim: &StableSim<'_>) {
+    if CAREER.ready.load(Ordering::Acquire) || !league_start(sim) {
+        return;
+    }
+    let ready = CAREER.wait(std::time::Duration::from_millis(120));
+    crate::purchase_timeline::trace(|| format!(
+        "opening seed={} ready={ready} policy={:?} tier={:?} jungle={:?}",
+        sim.seed(), swaps(), crate::item_tiers::rule(), crate::jungle_mode::career()
+    ));
+}
+
 pub(crate) fn sync_client(ctx: &mut StableClient<'_>) {
     if !ctx.save_can_write() {
-        CLIENT.store(u64::MAX, Ordering::Release);
+        if CLIENT.load(Ordering::Relaxed) != u64::MAX {
+            CLIENT.store(u64::MAX, Ordering::Release);
+            CAREER.set(false);
+        }
         return;
     }
     if !crate::item_stats::save_ready(ctx) {
@@ -113,14 +278,35 @@ pub(crate) fn sync_client(ctx: &mut StableClient<'_>) {
     let generation = crate::item_stats::save_generation();
     if CLIENT.swap(generation, Ordering::AcqRel) != generation {
         publish(Mode::load(ctx.save_get_string(SETTING).as_deref()));
+        SWAPS.store(
+            Swaps::load(ctx.save_get_string(SWAP_SETTING).as_deref()) as u8,
+            Ordering::Release,
+        );
+        SWAP_REQUEST.store(NO_SELECTION, Ordering::Release);
         REQUESTED.store(NO_SELECTION, Ordering::Release);
     }
+    legacy::pump(ctx);
     persist_history(ctx);
+    let swaps_requested = SWAP_REQUEST.swap(NO_SELECTION, Ordering::AcqRel);
+    if swaps_requested != NO_SELECTION
+        && editable(ctx)
+        && crate::tactics::shop::swaps_available()
+        && swaps_requested != swaps() as u8
+        && ctx.save_set_string(SWAP_SETTING, Swaps::decode(swaps_requested).label())
+    {
+        SWAPS.store(swaps_requested, Ordering::Release);
+        SWAP_PENDING.store(swaps_requested, Ordering::Release);
+        ctx.send_command(COMMAND, &[]);
+    }
     let request = REQUESTED.swap(NO_SELECTION, Ordering::AcqRel);
     if request == NO_SELECTION || !editable(ctx) || request == selected() as u8 {
         return;
     }
-    let mode = if request == 1 { Mode::Anywhere } else { Mode::Fountain };
+    let mode = if request == 1 {
+        Mode::Anywhere
+    } else {
+        Mode::Fountain
+    };
     if ctx.save_set_string(SETTING, mode.saved()) {
         publish(mode);
         PENDING.store(request, Ordering::Release);
@@ -130,16 +316,76 @@ pub(crate) fn sync_client(ctx: &mut StableClient<'_>) {
 
 pub(crate) fn server_started(ctx: &StableServerCtx<'_>) {
     let mode = Mode::load(ctx.save_get_string(SETTING).as_deref());
+    SWAPS.store(
+        Swaps::load(ctx.save_get_string(SWAP_SETTING).as_deref()) as u8,
+        Ordering::Release,
+    );
+    SWAP_PENDING.store(NO_SELECTION, Ordering::Release);
+    SWAP_REQUEST.store(NO_SELECTION, Ordering::Release);
     let mut history = SetModes::default();
-    if let Some(seeds) = ctx.save_get_string(HISTORY).and_then(|s| serde_json::from_str::<Vec<u64>>(&s).ok()) {
-        for seed in seeds.into_iter().rev().take(SET_LIMIT).rev().filter(|seed| *seed != 0) {
-            history.insert(seed, Mode::Anywhere);
+    if let Some(values) = ctx.save_get_string(POLICIES)
+        .and_then(|data| serde_json::from_str::<Vec<(u64, bool, u8)>>(&data).ok()) {
+        for (seed, anywhere, policy) in values.into_iter().rev().take(SET_LIMIT).rev() {
+            if seed != 0 {
+                history.insert(seed, if anywhere { Mode::Anywhere } else { Mode::Fountain }, Swaps::decode(policy));
+            }
+        }
+    } else {
+    // Import the two sparse v1 lists when upgrading older careers.
+    let mut swaps = ctx
+        .save_get_string(SWAP_HISTORY)
+        .and_then(|data| serde_json::from_str::<Vec<(u64, u8)>>(&data).ok())
+        .unwrap_or_default();
+    if let Some(seeds) = ctx
+        .save_get_string(HISTORY)
+        .and_then(|s| serde_json::from_str::<Vec<u64>>(&s).ok())
+    {
+        for seed in seeds
+            .into_iter()
+            .rev()
+            .take(SET_LIMIT)
+            .rev()
+            .filter(|seed| *seed != 0)
+        {
+            history.insert(seed, Mode::Anywhere, Swaps::Off);
+        }
+    }
+    for (seed, code) in swaps.drain(..).rev().take(SET_LIMIT).rev() {
+        let swap = Swaps::decode(code);
+        if seed != 0 && swap != Swaps::Off {
+            history.insert(seed, Mode::Fountain, swap);
+            history.swaps.insert(seed, swap);
+        }
+    }
+    }
+    // Older versions recorded the policy even for fresh careers that opened
+    // with 500 G. Inspect legacy receipts once, only for sets without a wallet.
+    // This is read-only. Do not create new history from a replay.
+    let mut explicit = std::collections::HashSet::new();
+    if let Some(rows) = ctx.save_get_string(OPENINGS)
+        .and_then(|s| serde_json::from_str::<Vec<(u64, usize)>>(&s).ok())
+    {
+        for (seed, gold) in rows {
+            explicit.insert(seed);
+            history.note_opening(seed, gold);
         }
     }
     history.persisted = history.revision;
-    let has_history = !history.modes.is_empty();
-    *SETS.lock().unwrap_or_else(|err| err.into_inner()) = Some(history);
-    REVISIONS.fetch_add(1, Ordering::AcqRel);
+    for seed in history.order.clone() {
+        if !history.opening.contains_key(&seed) {
+            if let Some(gold) = crate::purchase_timeline::legacy_opening(ctx, seed) {
+                history.note_opening(seed, gold);
+            }
+        }
+    }
+    history.legacy.prepare(ctx.save_keys(), &history.modes, &explicit);
+    let has_history = history.modes.values().any(|m| *m == Mode::Anywhere);
+    {
+        let mut sets = SETS.lock().unwrap_or_else(|err| err.into_inner());
+        REVISIONS.fetch_add(1, Ordering::AcqRel);
+        history.legacy.publish();
+        *sets = Some(history);
+    }
     ANYWHERE.store(has_history || mode == Mode::Anywhere, Ordering::Release);
     PENDING.store(NO_SELECTION, Ordering::Release);
     REQUESTED.store(NO_SELECTION, Ordering::Release);
@@ -147,9 +393,20 @@ pub(crate) fn server_started(ctx: &StableServerCtx<'_>) {
 }
 
 pub(crate) fn sync_server(ctx: &mut StableServerCtx<'_>) {
+    let swap = SWAP_PENDING.load(Ordering::Acquire);
+    if swap != NO_SELECTION
+        && !crate::multiplayer::active()
+        && ctx.save_set_string(SWAP_SETTING, Swaps::decode(swap).label())
+    {
+        let _ = SWAP_PENDING.compare_exchange(swap, NO_SELECTION, Ordering::AcqRel, Ordering::Acquire);
+    }
     let pending = PENDING.load(Ordering::Acquire);
     if pending != NO_SELECTION && !crate::multiplayer::active() {
-        let mode = if pending == 1 { Mode::Anywhere } else { Mode::Fountain };
+        let mode = if pending == 1 {
+            Mode::Anywhere
+        } else {
+            Mode::Fountain
+        };
         if ctx.save_set_string(SETTING, mode.saved()) {
             let _ = PENDING.compare_exchange(pending, NO_SELECTION, Ordering::AcqRel, Ordering::Acquire);
         }
@@ -157,19 +414,35 @@ pub(crate) fn sync_server(ctx: &mut StableServerCtx<'_>) {
 }
 
 fn persist_history(ctx: &mut StableClient<'_>) {
-    if !ANYWHERE.load(Ordering::Acquire) {
-        return;
-    }
     let snapshot = SETS.lock().ok().and_then(|lock| {
-        let history = lock.as_ref().filter(|history| history.persisted != history.revision)?;
-        let seeds = history.order.iter().copied()
+        let history = lock
+            .as_ref()
+            .filter(|history| history.persisted != history.revision)?;
+        let seeds = history
+            .order
+            .iter()
+            .copied()
             .filter(|seed| history.modes.get(seed) == Some(&Mode::Anywhere))
             .collect::<Vec<_>>();
-        Some((history.revision, seeds))
+        let swaps = history
+            .order
+            .iter()
+            .filter_map(|id| history.swaps.get(id).map(|s| (*id, *s as u8)))
+            .collect::<Vec<_>>();
+        let policies = history.order.iter().map(|id| (*id, history.modes.get(id) == Some(&Mode::Anywhere),
+            history.swaps.get(id).copied().unwrap_or_default() as u8)).collect::<Vec<_>>();
+        let openings = history.order.iter().filter_map(|seed| {
+            history.opening.get(seed).map(|gold| (*seed, *gold))
+        }).collect::<Vec<_>>();
+        Some((history.revision, seeds, swaps, policies, openings))
     });
-    if let Some((revision, seeds)) = snapshot {
+    if let Some((revision, seeds, swaps, policies, openings)) = snapshot {
         if let Ok(text) = serde_json::to_string(&seeds) {
-            if ctx.save_set_string(HISTORY, &text) {
+            if serde_json::to_string(&openings).is_ok_and(|s| ctx.save_set_string(OPENINGS, &s))
+                && serde_json::to_string(&policies).is_ok_and(|s| ctx.save_set_string(POLICIES, &s))
+                && ctx.save_set_string(HISTORY, &text)
+                && serde_json::to_string(&swaps).is_ok_and(|s| ctx.save_set_string(SWAP_HISTORY, &s))
+            {
                 if let Ok(mut sets) = SETS.lock() {
                     if let Some(history) = sets.as_mut() {
                         history.persisted = revision;
@@ -188,19 +461,52 @@ pub(crate) fn handle_command(ctx: &mut StableServerCtx<'_>, command: &StableComm
     true
 }
 
+/// Explicit set history takes priority. Earlier Fountain-only saves have
+/// receipts but no default policy, so require the specific replay as well.
+pub(crate) fn correct_replay_wallet(seed: u64, replay_id: u64) -> bool {
+    seed != 0 && SETS.lock().ok().is_some_and(|slot| {
+        slot.as_ref().is_some_and(|h| h.restore_wallet(seed, replay_id))
+    })
+}
+
 pub(crate) fn begin(sim: &StableSim<'_>) {
     let seed = crate::role_gear::simulation_seed(sim);
     if seed == 0 || sim.tick() > 1 || crate::multiplayer::active() {
         return;
     }
-    if sim.sim_origin().is_some_and(|origin| {
-        SimOriginKindV1::from_code(origin.kind) == Some(SimOriginKindV1::ClientReplay)
-    }) {
-        return;
-    }
+    let replay = sim
+        .sim_origin()
+        .is_some_and(|origin| SimOriginKindV1::from_code(origin.kind) == Some(SimOriginKindV1::ClientReplay));
+    // Read the unspent roster before taking the policy lock. Never learn
+    // wallets from a replay, a mid-game callback or a partial roster.
+    let opening = if !replay && sim.tick() == 0 && sim.player_count() == 10 {
+        sim.player_at(0).map(|p| p.gold()).filter(|gold| {
+            (0..10).all(|i| sim.player_at(i).is_some_and(|p| p.gold() == *gold && p.item_count() == 0))
+        })
+    } else {
+        None
+    };
     if let Ok(mut slot) = SETS.lock() {
         let history = slot.get_or_insert_with(SetModes::default);
-        let mode = history.insert(seed, selected());
+        let mode = if replay {
+            history.modes.get(&seed).copied().unwrap_or_default()
+        } else {
+            history.insert(seed, selected(), swaps())
+        };
+        if let Some(gold) = opening {
+            history.note_opening(seed, gold);
+        }
+        let policy = history.swaps.get(&seed).copied().unwrap_or_default();
+        crate::swaps::begin(seed, policy);
+        if replay {
+            crate::purchase_timeline::trace(|| format!(
+                "replay seed={seed} original opening={:?}", history.opening.get(&seed)
+            ));
+        }
+        crate::purchase_timeline::trace(|| format!(
+            "set rules seed={seed} shop={mode:?} swaps={policy:?} origin={:?} known={}",
+            sim.sim_origin().map(|o| o.kind), history.modes.contains_key(&seed)
+        ));
         CACHED.with(|slot| slot.set(Some((REVISIONS.load(Ordering::Acquire), seed, mode))));
     }
 }
@@ -216,7 +522,9 @@ pub(crate) fn allow(seed: u64) -> bool {
                 return mode == Mode::Anywhere;
             }
         }
-        let mode = SETS.lock().ok()
+        let mode = SETS
+            .lock()
+            .ok()
             .and_then(|list| list.as_ref()?.modes.get(&seed).copied());
         if let Some(mode) = mode {
             cached.set(Some((revision, seed, mode)));
@@ -229,13 +537,79 @@ pub(crate) fn allow(seed: u64) -> bool {
 mod tests {
     use super::*;
     #[test]
+    fn original_opening_is_career_scoped_and_not_replaced_by_another_pass() {
+        let mut a = SetModes::default();
+        a.note_opening(5, 500);
+        assert!(a.opening.is_empty());
+        a.insert(5, Mode::Fountain, Swaps::Off);
+        a.note_opening(5, 500);
+        let revision = a.revision;
+        a.note_opening(5, 250);
+        assert_eq!(revision, a.revision);
+        assert!(!a.correct_replay_wallet(5));
+        let mut b = SetModes::default();
+        assert!(!b.correct_replay_wallet(5));
+        b.insert(5, Mode::Anywhere, Swaps::Adaptive);
+        b.note_opening(5, 250);
+        assert!(b.correct_replay_wallet(5));
+        for i in 6..6 + SET_LIMIT as u64 {
+            b.insert(i, Mode::Fountain, Swaps::Off);
+        }
+        assert!(b.opening.is_empty());
+        assert!(!b.correct_replay_wallet(5));
+    }
+
+    #[test]
+    fn startup_wait_handles_publish_reset_and_standalone() {
+        use std::time::Duration;
+        let gate = CareerGate::new();
+        assert!(!gate.wait(Duration::ZERO));
+        std::thread::scope(|s| {
+            let first = s.spawn(|| gate.wait(Duration::from_secs(2)));
+            gate.set(true);
+            assert!(first.join().unwrap());
+        });
+        assert!(gate.wait(Duration::ZERO));
+        gate.set(false);
+        assert!(!gate.wait(Duration::ZERO));
+    }
+
+    #[test]
+    fn default_set_is_saved_once_and_ages_out() {
+        let mut modes = SetModes::default();
+        modes.insert(101, Mode::Fountain, Swaps::Off);
+        assert_ne!(modes.revision, modes.persisted);
+        modes.persisted = modes.revision;
+        modes.insert(101, Mode::Anywhere, Swaps::Adaptive);
+        assert_eq!(modes.revision, modes.persisted);
+        assert_eq!(modes.modes[&101], Mode::Fountain);
+        assert!(!modes.swaps.contains_key(&101));
+        for n in 0..SET_LIMIT {
+            modes.insert(n as u64 + 102, Mode::Fountain, Swaps::Off);
+        }
+        assert!(!modes.modes.contains_key(&101));
+        assert_eq!(modes.order.len(), SET_LIMIT);
+        assert_eq!(modes.modes.len(), SET_LIMIT);
+    }
+
+    #[test]
     fn absent_career_setting_and_set_mode_are_stable() {
+        assert_eq!(Swaps::load(None), Swaps::Off);
+        assert_eq!(Swaps::load(Some("unknown")), Swaps::Off);
         assert_eq!(Mode::load(None), Mode::Fountain);
         let mut modes = SetModes::default();
-        assert_eq!(modes.insert(41, Mode::Fountain), Mode::Fountain);
-        assert_eq!(modes.insert(41, Mode::Anywhere), Mode::Fountain);
-        assert_eq!(modes.insert(42, Mode::Anywhere), Mode::Anywhere);
-        assert_eq!(modes.insert(42, Mode::Fountain), Mode::Anywhere);
+        assert_eq!(
+            modes.insert(41, Mode::Fountain, Swaps::Conservative),
+            Mode::Fountain
+        );
+        assert_eq!(modes.insert(41, Mode::Anywhere, Swaps::Adaptive), Mode::Fountain);
+        assert_eq!(modes.insert(42, Mode::Anywhere, Swaps::Off), Mode::Anywhere);
+        assert_eq!(
+            modes.insert(42, Mode::Fountain, Swaps::Conservative),
+            Mode::Anywhere
+        );
+        assert_eq!(modes.swaps.get(&41), Some(&Swaps::Conservative));
+        assert!(!modes.swaps.contains_key(&42));
     }
 }
 
