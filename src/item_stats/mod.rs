@@ -1588,7 +1588,7 @@ pub(crate) fn build_table(balance: Option<&str>) -> builds::Table {
  #[test]fn new_slot_fields_round_trip_without_discarding_legacy_item_totals(){
   let old=r#"{"v":1,"t":{"2026.1.0":{"m":2,"i":[{"n":4,"k":"tough_boots","g":2,"w":1,"f":2}]}}}"#;
   let mut a=Aggregate::default();load_into(&mut a,old);assert!(a.builds.champions().is_empty());
-  a.builds.fold("2026.1.0",&[sim::CapturedPlayer{sold:None,champion:"mlbb_estes".into(),items:vec!["tough_boots".into()],won:true,lane:Some(4)}]);
+  a.builds.fold("2026.1.0",&[sim::CapturedPlayer{sold:vec![],champion:"mlbb_estes".into(),items:vec!["tough_boots".into()],won:true,lane:Some(4)}]);
   let encoded=serialise(&mut a);let mut b=Aggregate::default();load_into(&mut b,&encoded);
   assert_eq!(b.matches.get("2026.1.0"),Some(&2));assert_eq!(b.counts["2026.1.0"][&(Some(4),"tough_boots".into())].games,2);
   let v=b.builds.view("mlbb_estes",Some(4),Some("2026.1.0"),&std::collections::BTreeSet::from(["tough_boots".into()]));assert_eq!(v.hero.games,1);assert_eq!(v.slots[0][0].count.wins,1);

@@ -24,6 +24,7 @@ use super::base::Base;
 use super::state::State;
 use super::{fields, text};
 use crate::config::ItemConfig;
+use crate::loadout::Profile;
 
 // The buff a champion holds for the patched flat stats of its items.
 const DELTA_BUFF: &str = "riot_item_patch";
@@ -164,12 +165,79 @@ pub(crate) fn stat_number(stat: &BuffV1, field: &str) -> Option<i64> {
     Some(numbers(stat)[index])
 }
 
+// Keep the career patcher's baseline separate. A replay can be watched
+// while a different preset is selected in the current career.
+type Deltas = HashMap<String, Numbers>;
+
+fn apply_profile(base: &Base, baseline: &Deltas, profile: Profile) -> Deltas {
+    let mut result = baseline.clone();
+    if profile == Profile::default() { return result; }
+    for (&key, item) in &base.mod_items {
+        let before = numbers(&item.registered);
+        let mut delta = baseline.get(key).copied().unwrap_or_default();
+        for i in 0..UNSIGNED_FROM {
+            // Routed through combat events. Never grant a second omnivamp buff.
+            if STAT_NAMES[i] == "vamp" && crate::mlbb::rules::sustain_kind(key).is_some() {
+                delta[i] = 0;
+                continue;
+            }
+            let target = crate::original::value(profile, key, STAT_NAMES[i], before[i] + delta[i]);
+            delta[i] = target - before[i];
+        }
+        if delta.iter().any(|d| *d != 0) { result.insert(key.to_string(), delta); }
+        else { result.remove(key); }
+    }
+    result
+}
+
+fn display_profile(base: &Base, deltas: &Deltas, display: &mut HashMap<String,text::Display>) {
+    let texts = text::texts();
+    for (&key, item) in &base.mod_items {
+        let before = numbers(&item.registered);
+        let mut flats = Vec::new();
+        if let Some(delta) = deltas.get(key) {
+            for i in 0..STATS {
+                if delta[i] != 0 && texts.has_line(STAT_NAMES[i]) {
+                    flats.push((STAT_NAMES[i].to_owned(),before[i],before[i]+delta[i]));
+                }
+            }
+        }
+        if !flats.is_empty() || display.contains_key(key) {
+            display.entry(key.into()).or_default().flats = flats;
+        }
+    }
+}
+
+static EPOCH: AtomicU64 = AtomicU64::new(1);
+thread_local! {
+    static MATCH_TABLE: std::cell::RefCell<Option<(u64, Profile, Arc<Deltas>)>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+fn simulation_table(profile: Profile) -> Option<Arc<Deltas>> {
+    let epoch = EPOCH.load(Ordering::Acquire);
+    if profile == Profile::default() && !ANY_DELTAS.load(Ordering::Relaxed) { return None; }
+    MATCH_TABLE.with(|cache| {
+        let mut slot = cache.borrow_mut();
+        if let Some((stamp, choice, data)) = &*slot {
+            if *stamp == epoch && *choice == profile { return Some(data.clone()); }
+        }
+        let live = current();
+        let baseline = live.as_ref().map(|v| v.deltas.clone()).unwrap_or_default();
+        let table = if profile == Profile::default() { baseline } else {
+            Arc::new(apply_profile(super::base::base(), &baseline, profile))
+        };
+        *slot = Some((epoch,profile,table.clone()));
+        Some(table)
+    })
+}
+
 pub(crate) struct Live {
     // Mod item -> its config with the patch laid over the player's own.
     configs: HashMap<String, Arc<ItemConfig>>,
     // Item, the mod's or the game's -> what its patched stats add to the
     // ones the game holds for it.
-    deltas: HashMap<String, Numbers>,
+    deltas: Arc<Deltas>,
     // Item -> what its tooltip has to say that the game will not.
     pub display: HashMap<String, text::Display>,
     // Item -> how its patches lean a build choice, -1 (nerfed as far as it
@@ -378,6 +446,11 @@ pub(crate) fn rebuild(base: &Base, state: &State) {
     }
     crate::set_lethality_patches(lethality);
 
+    let profile = crate::loadout::selected().frozen(crate::shop_mode::swaps()).stats;
+    if profile != Profile::default() {
+        let adjusted = apply_profile(base, &deltas, profile);
+        display_profile(base, &adjusted, &mut display);
+    }
     let flags = [
         (&ANY_CONFIGS, !configs.is_empty()),
         (&ANY_DELTAS, !deltas.is_empty()),
@@ -385,11 +458,11 @@ pub(crate) fn rebuild(base: &Base, state: &State) {
     ];
     // Something to show is enough: a text rewritten for the player's config
     // is one with no patch at all.
-    let any = !values.is_empty() || !display.is_empty();
+    let any = !values.is_empty() || !display.is_empty() || !deltas.is_empty();
     let live = any.then(|| {
         Arc::new(Live {
             configs,
-            deltas,
+            deltas: Arc::new(deltas),
             display,
             leaning,
         })
@@ -397,11 +470,15 @@ pub(crate) fn rebuild(base: &Base, state: &State) {
     if let Ok(mut slot) = LIVE.write() {
         *slot = live;
     }
-    let revision = revision_of(&values);
+    let mut revision = revision_of(&values);
+    if profile != Profile::default() {
+        revision ^= super::balance_hash(&serde_json::to_vec(&profile).unwrap_or_default());
+    }
     FLAT_REVISION.store(revision, Ordering::Release);
     for (flag, set) in flags {
         flag.store(set, Ordering::Relaxed);
     }
+    EPOCH.fetch_add(1, Ordering::Release);
 }
 
 fn revision_of(values: &HashMap<(String, String), f64>) -> u64 {
@@ -454,12 +531,12 @@ pub(crate) fn shown_flat(key: &str, field: &str) -> Option<i64> {
 // nothing behind; written only when it is off.
 pub(crate) fn on_match_tick(sim: &mut StableSim<'_>) {
     let tick = sim.tick();
-    if !ANY_DELTAS.load(Ordering::Relaxed) || tick % DELTA_CHECK_TICKS != 0 || sim.is_end() {
+    if tick % DELTA_CHECK_TICKS != 0 || sim.is_end() {
         return;
     }
-    let Some(live) = current() else {
-        return;
-    };
+    let seed = crate::role_gear::simulation_seed(sim);
+    let Some(deltas) = simulation_table(crate::shop_mode::profile(seed)) else { return };
+    if deltas.is_empty() { return; }
     // (champion, what it should hold, whether it holds any now)
     let mut fixes: Vec<(usize, Option<Numbers>, bool)> = Vec::new();
     for index in 0..sim.player_count() {
@@ -471,7 +548,7 @@ pub(crate) fn on_match_tick(sim: &mut StableSim<'_>) {
         };
         let mut want = [0i64; STATS];
         for key in player.item_keys() {
-            if let Some(delta) = live.deltas.get(&key) {
+            if let Some(delta) = deltas.get(&key) {
                 for (sum, change) in want.iter_mut().zip(delta) {
                     *sum += change;
                 }
@@ -501,5 +578,26 @@ pub(crate) fn on_match_tick(sim: &mut StableSim<'_>) {
         if let Some(want) = want {
             sim.add_buff(champion, &buff_of(DELTA_BUFF, &want));
         }
+    }
+}
+
+#[cfg(test)]
+mod profile_tests {
+    use super::*;
+    #[test]
+    fn original_overrides_the_patch_once_and_never_adds_native_omnivamp() {
+        let base = super::super::base::test_mlbb_base(serde_json::json!({}));
+        let mut baseline = HashMap::new();
+        let mut edited = [0; STATS];
+        edited[0] = 5;
+        baseline.insert("blade_of_despair".to_owned(), edited);
+        let profile = Profile { balance: crate::loadout::Balance::Original, ..Default::default() };
+        let adjusted = apply_profile(&base, &baseline, profile);
+        assert_eq!(adjusted["blade_of_despair"][0], 88);
+        assert_eq!(adjusted["mythical_blade_of_despair"][0], 63);
+        assert_eq!(adjusted["shadow_twinblades"][10], 0);
+        assert_eq!(baseline["blade_of_despair"][0], 5);
+        assert_eq!(apply_profile(&base,&baseline,Profile::default()),baseline);
+        assert_eq!(adjusted["guardian_helmet"][6],900);
     }
 }

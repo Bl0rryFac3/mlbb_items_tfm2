@@ -34,7 +34,7 @@ const ROSTER_EVERY: usize = 30;
 pub(crate) struct CapturedPlayer {
     pub champion: String,
     pub items: Vec<String>,
-    pub sold: Option<(usize, String)>,
+    pub sold: Vec<(usize, String)>,
     pub won: bool,
     // [`LaneV1`] code, 0..=4. `None` only if the host declines to answer; such
     // a player still counts in the unfiltered table.
@@ -43,25 +43,28 @@ pub(crate) struct CapturedPlayer {
 
 impl CapturedPlayer {
     // Build Stats keeps the final slots. Item Stats counts completed purchases,
-    // including the one traded away. A replacement never becomes a first buy.
+    // including both traded items. A replacement never becomes a first buy.
     pub fn purchases(&self) -> impl Iterator<Item = (&String, bool)> {
-        let first_sold = matches!(self.sold, Some((0, _)));
-        self.items.iter().enumerate().map(move |(i, k)| (k, i == 0 && !first_sold))
-            .chain(self.sold.iter().map(|(slot, key)| (key, *slot == 0)))
+        let first_sold = self.sold.iter().position(|(slot,_)| *slot == 0);
+        self.items.iter().enumerate().map(move |(i, k)| (k, i == 0 && first_sold.is_none()))
+            .chain(self.sold.iter().enumerate().map(move |(i, (_, key))| (key, Some(i) == first_sold)))
     }
 }
 
 #[test]
 fn a_sale_preserves_the_original_first_item_and_final_slots() {
     let mut p = CapturedPlayer { items: vec!["winter_crown".into(), "oracle".into()],
-        sold: Some((0, "immortality".into())), lane: Some(0), won: true, champion: "fighter".into() };
+        sold: vec![(0, "immortality".into())], lane: Some(0), won: true, champion: "fighter".into() };
     let first = |p: &CapturedPlayer| p.purchases().filter(|v| v.1).map(|v| v.0.clone()).collect::<Vec<_>>();
     assert_eq!(first(&p), ["immortality"]);
     assert_eq!(p.items[0], "winter_crown");
     assert_eq!(p.purchases().count(), 3);
-    p.sold.as_mut().unwrap().0 = 1;
+    p.sold[0].0 = 1;
     assert_eq!(first(&p), ["winter_crown"]);
-    p.sold = None;
+    p.sold.push((0, "swift_boots".into()));
+    assert_eq!(first(&p), ["swift_boots"]);
+    assert_eq!(p.purchases().count(), 4);
+    p.sold.clear();
     assert_eq!(first(&p), ["winter_crown"]);
     assert_eq!(p.purchases().count(), 2);
 }
@@ -455,7 +458,7 @@ impl StableMatchHook for EndOfMatchItems {
             let team = player.team();
             let lane = player.lane().map(|lane| lane.code() as usize);
             players.push(CapturedPlayer {
-                sold: lane.and_then(|lane| crate::swaps::sold(seed, team, lane)),
+                sold: lane.map(|lane| crate::swaps::sold(seed, team, lane)).unwrap_or_default(),
                 // The start-of-match roster first; the live entity only as a
                 // fallback.
                 champion: roster.champions

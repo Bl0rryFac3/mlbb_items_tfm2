@@ -833,11 +833,13 @@ pub(crate) fn sync(ctx: &mut StableClient<'_>) {
     // Whatever plain article is open scrolls as far as its text goes. Ahead
     // of the switch below: the layout this goes with is in use either way.
     text::sync_article_scroll(ctx);
+    static LAST: Mutex<Option<crate::loadout::Profile>> = Mutex::new(None);
+    let profile = crate::loadout::selected().frozen(crate::shop_mode::swaps()).stats;
+    let changed = LAST.lock().is_ok_and(|mut last| last.replace(profile) != Some(profile));
     if !enabled() {
         // No patches, but a tooltip still has to show the numbers of the
         // player's `config.json`, which the text the game holds does not.
-        static SHOWN: std::sync::Once = std::sync::Once::new();
-        SHOWN.call_once(|| live::rebuild(base::base(), &State::default()));
+        if changed { live::rebuild(base::base(), &State::default()); }
         text::sync_tooltips(ctx);
         return;
     }
@@ -871,6 +873,7 @@ pub(crate) fn sync(ctx: &mut StableClient<'_>) {
         live::rebuild(base::base(), &State::default());
         take_queue(&session.state);
     }
+    if changed && session.loaded { live::rebuild(base::base(), &session.state); }
     if !session.loaded {
         session.generation = generation;
         session.state = ctx
@@ -1121,7 +1124,5 @@ fn file_under_patch(ctx: &mut StableServerCtx<'_>, team: usize, title: &str) -> 
 
 // Every tick of every simulation, from the match hook.
 pub(crate) fn on_match_tick(sim: &mut StableSim<'_>) {
-    if enabled() {
-        live::on_match_tick(sim);
-    }
+    live::on_match_tick(sim);
 }

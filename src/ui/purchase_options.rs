@@ -1,150 +1,145 @@
 use mod_api_stable::{StableClient, UiEventKindV1};
-use std::sync::atomic::{AtomicU8, Ordering};
-
+use std::sync::Mutex;
 use crate::shop_mode::{self, Mode, Swaps};
+use crate::loadout::{self, Balance, Boots, Rules};
 use crate::strategy_ui::{toggle_off_style_sized, toggle_style_sized};
 
 const NODE: &str = "mlbb_item_purchases";
-const CELLS: [(&str, Mode); 2] = [("fountain", Mode::Fountain), ("anywhere", Mode::Anywhere)];
-
-const SWAP_CELLS: [(&str, Swaps); 3] = [
-    ("off", Swaps::Off),
-    ("conservative", Swaps::Conservative),
-    ("adaptive", Swaps::Adaptive),
+const MODES: [Mode; 2] = [Mode::Fountain, Mode::Anywhere];
+const SWAPS: [Swaps; 3] = [Swaps::Off, Swaps::Conservative, Swaps::Adaptive];
+const BOOTS: [(Boots,&str); 4] = [
+    (Boots::Off,"Off"), (Boots::Marksmen,"Marksmen only"),
+    (Boots::Damage,"Damage dealers"), (Boots::Everyone,"All champions")
+];
+const STATS: [(Balance,&str); 3] = [
+    (Balance::Balanced,"TFM2 Balanced"), (Balance::Original,"MLBB Original"),
+    (Balance::Custom,"Custom")
 ];
 
-const SOURCE: &str = r#"
-mlbb_item_purchases:empty {
-    width:1160px; height:108px;
-    #header:label {
+// Preserve the space for first-slot rules and the game's help footer at 720p.
+fn source() -> String {
+    use std::fmt::Write;
+    let mut out = format!("{NODE}:empty {{ width:1160px; height:150px;");
+    for (i, (name,title,widths)) in [
+        ("buy","Item Purchases",&[424,424][..]),
+        ("swap","Late-game swaps",&[282,282,282]),
+        ("boots","Replace boots",&[210,210,210,210]),
+        ("stats","Item balance",&[179,179,120,119,112,123]),
+    ].into_iter().enumerate() {
+        let y = i*34;
+        let _ = write!(out, r#"#label{i}:label {{
+            @"asset/base/style/main#label"; y:{y}px; width:245px; height:31px;
+            align_y:Center; size:16; text:"{title}"; ignore_event:true; }}"#);
+        let mut x = 255;
+        if name != "stats" {
+            let _ = write!(out, r#"#track{i}:color {{
+                x:253px; y:{y}px; width:856px; height:31px;
+                rounding:Uniform {{ rounding:7; }} color:#4a4c56ff;
+                stroke:1; back_color:#00000000; ignore_event:true; }}"#);
+        }
+        for (j,w) in widths.iter().enumerate() {
+            let _ = write!(out, r#"#{}{}:color_selectable {{
+                @"asset/base/style/main#strategy_option";
+                x:{x}px; y:{}px; width:{w}px; height:27px; }}"#,name,j,y+2);
+            x += w+4;
+        }
+    }
+    out.push_str(r#"#summary:label {
         @"asset/base/style/main#label";
-        width:240px; height:40px; align_y:Center; size:16; text:"Item Purchases";
-    }
-    #options:color {
-        x:255px; width:852px; height:40px;
-        padding:{ left:3px; right:3px; top:4px; bottom:4px; }
-        color:#4a4c56ff; stroke:1; back_color:#00000000;
-        child_type:LeftToRight { spacing:0px; }
-        rounding:Uniform { rounding:8; }
-        #fountain:color_selectable { @"asset/base/style/main#strategy_option"; width:423px; height:32px; }
-        #anywhere:color_selectable { @"asset/base/style/main#strategy_option"; width:423px; height:32px; }
-    }
-    #swap_label:label {
-        @"asset/base/style/main#label";
-        y:48px; width:240px; height:40px; align_y:Center; size:16; text:"Late-game swaps";
-    }
-    #swap:color {
-        x:255px; y:48px; width:852px; height:40px;
-        padding:{ left:3px; right:3px; top:4px; bottom:4px; }
-        color:#4a4c56ff; stroke:1; back_color:#00000000;
-        child_type:LeftToRight { spacing:0px; }
-        rounding:Uniform { rounding:8; }
-        #off:color_selectable { @"asset/base/style/main#strategy_option"; width:282px; height:32px; }
-        #conservative:color_selectable { @"asset/base/style/main#strategy_option"; width:282px; height:32px; }
-        #adaptive:color_selectable { @"asset/base/style/main#strategy_option"; width:282px; height:32px; }
-    }
-    #summary:label {
-        @"asset/base/style/main#label";
-        x:255px; y:90px; width:852px; height:16px; align_y:Center;
-        size:13; color:#9da8baff; ignore_event:true;
-    }
+        x:255px; y:133px; width:852px; height:17px; align_y:Center;
+        size:13; color:#aabbd1ff; ignore_event:true;
+    }}"#);
+    out
 }
-"#;
 
 fn event(ctx: &mut StableClient<'_>) {
-    let Some(event) = ctx.ui_current_event() else {
-        return;
-    };
-    if !matches!(event.kind, Some(UiEventKindV1::Click) | None) || super::options_row::locked_now(ctx) {
-        return;
+    let Some(event) = ctx.ui_current_event() else { return };
+    // Event callbacks do not expose the writable save namespace. Only
+    // queue the choice here. sync_client rechecks editability before writing.
+    if !matches!(event.kind, Some(UiEventKindV1::Click) | None)
+        || super::options_row::locked_now(ctx) || crate::multiplayer::active() { return; }
+    crate::purchase_timeline::trace(|| format!("competition click {}", event.path));
+    let id = event.path.as_str();
+    let mut rules = loadout::selected();
+    let supported = crate::tactics::shop::swaps_available();
+    let index = |prefix: &str| (0..6).find(|i| id.ends_with(&format!("{prefix}{i}")));
+    if let Some(&mode) = index("buy").and_then(|i| MODES.get(i)) {
+        shop_mode::request(mode);
+    } else if let Some(&policy) = index("swap").and_then(|i| SWAPS.get(i)) {
+        if supported { shop_mode::request_swaps(policy); }
+    } else if let Some(&(choice,_)) = index("boots").and_then(|i| BOOTS.get(i)) {
+        if supported && shop_mode::swaps() != Swaps::Off {
+            rules.boots = choice;
+            loadout::request(rules);
+        }
+    } else if let Some(i) = index("stats") {
+        if let Some(&(balance,_)) = STATS.get(i) {
+            rules.stats.balance = balance;
+        } else if (3..6).contains(&i) && rules.stats.balance == Balance::Custom {
+            rules.cycle(i-3);
+        } else { return; }
+        loadout::request(rules);
     }
-    if let Some((_, policy)) = SWAP_CELLS.iter().find(|(name, _)| event.path.ends_with(name)) {
-        shop_mode::request_swaps(*policy);
-        return;
-    }
-    let Some((_, mode)) = CELLS.iter().find(|(name, _)| event.path.ends_with(name)) else {
-        return;
-    };
-    shop_mode::request(*mode);
 }
 
 pub(super) fn sync(ctx: &mut StableClient<'_>, parent: &str, visible: bool) {
-    static PAINTED: AtomicU8 = AtomicU8::new(u8::MAX);
-
+    type Paint = (Mode, Swaps, Rules, bool, bool, bool);
+    static PAINTED: Mutex<Option<Paint>> = Mutex::new(None);
     let row = format!("{parent}.{NODE}");
     let fresh = !ctx.ui_exists(&row);
     if fresh {
-        if !visible || !ctx.ui_spawn_source(parent, SOURCE) {
-            return;
-        }
-        for (name, _) in SWAP_CELLS {
-            ctx.ui_register_path_events(&format!("{row}.swap.{name}"), event);
-        }
-        for (name, _) in CELLS {
-            ctx.ui_register_path_events(&format!("{row}.options.{name}"), event);
+        if !visible || !ctx.ui_spawn_source(parent, &source()) { return; }
+        for (name, count) in [("buy",2),("swap",3),("boots",4),("stats",6)] {
+            for i in 0..count {
+                ctx.ui_register_path_events(&format!("{row}.{name}{i}"), event);
+            }
         }
     }
     ctx.ui_set_visible(&row, visible);
-    if !visible {
-        return;
-    }
+    if !visible { return; }
     let multiplayer = crate::multiplayer::active();
     let locked = !shop_mode::editable(ctx) || super::options_row::locked_now(ctx);
     let mode = shop_mode::selected();
     let supported = crate::tactics::shop::swaps_available() && !multiplayer;
     let policy = if supported { shop_mode::swaps() } else { Swaps::Off };
-    let appearance =
-        ((policy as u8) << 3) | mode as u8 | (u8::from(locked) << 1) | (u8::from(multiplayer) << 2);
-    if PAINTED.swap(appearance, Ordering::Relaxed) == appearance && !fresh {
-        return;
+    let choice = loadout::selected();
+    let look = (mode, policy, choice, locked, supported, multiplayer);
+    if PAINTED.lock().is_ok_and(|mut prev| prev.replace(look) == Some(look)) && !fresh { return; }
+    let mut paint = |node:&str,i:usize,title:&str,selected:bool,disabled:bool| {
+        let style = if locked || disabled { toggle_off_style_sized(selected,16) }
+            else { toggle_style_sized(selected,16) };
+        ctx.ui_set_properties(&format!("{row}.{node}{i}"), &format!(r#"{style} text:"{title}";"#));
+    };
+    for (i, m) in MODES.into_iter().enumerate() { paint("buy",i,m.label(),mode==m,false); }
+    for (i, p) in SWAPS.into_iter().enumerate() { paint("swap",i,p.label(),policy==p,!supported); }
+    for (i, (b,label)) in BOOTS.into_iter().enumerate() {
+        paint("boots",i,label,choice.frozen(policy).boots==b,policy==Swaps::Off);
     }
-
-    for (name, cell_mode) in CELLS {
-        let selected = mode == cell_mode;
-        let style = if locked {
-            toggle_off_style_sized(selected, 16)
-        } else {
-            toggle_style_sized(selected, 16)
-        };
-        ctx.ui_set_properties(
-            &format!("{row}.options.{name}"),
-            &format!(r#"{style} text:"{}";"#, cell_mode.label()),
-        );
+    for (i, (p,label)) in STATS.into_iter().enumerate() {
+        paint("stats",i,label,choice.stats.balance==p,false);
     }
-    for (name, choice) in SWAP_CELLS {
-        let style = if locked || !supported {
-            toggle_off_style_sized(policy == choice, 16)
-        } else {
-            toggle_style_sized(policy == choice, 16)
-        };
-        ctx.ui_set_properties(
-            &format!("{row}.swap.{name}"),
-            &format!(r#"{style} text:"{}";"#, choice.label()),
-        );
+    let custom = choice.stats.balance == Balance::Custom;
+    for (i, label) in ["Power","HP","Def"].into_iter().enumerate() {
+        let value = choice.stats.scales[i];
+        paint("stats",i+3,&format!("{label} {value}%"),false,!custom);
     }
-    let note = if !crate::tactics::shop::available() {
-        "This game build uses Fountain Only."
-    } else if multiplayer {
-        "Multiplayer uses Classic Jungle and Fountain Only. Swaps are disabled."
-    } else if !supported {
-        "Equipment swaps are unavailable for this build."
+    for i in 3..6 { ctx.ui_set_visible(&format!("{row}.stats{i}"),custom); }
+    let note = if multiplayer {
+        "Multiplayer uses TFM2 Balanced. Equipment swaps are disabled."
     } else if locked {
-        "Open a career between matches to change purchase rules."
+        "Open a career between matches to change these rules."
+    } else if choice.stats.balance == Balance::Custom {
+        "Click a percentage to cycle 50–200%. Power affects attack and magic. HP includes regen. Def scales both defenses."
+    } else if choice.stats.balance == Balance::Original {
+        "Imported MLBB stats where supported. Mana and flat movement keep TFM2 adaptations. Prices stay the same."
+    } else if !supported {
+        "Equipment swaps are unavailable for this game build."
+    } else if policy == Swaps::Off {
+        "Enable late-game swaps to replace boots. Pinned and role equipment stays protected."
+    } else if policy == Swaps::Adaptive && mode == Mode::Anywhere {
+        "Six finished items. One regular swap plus one optional boots swap anywhere. Each refunds 50%."
     } else {
-        match (policy, mode) {
-            (Swaps::Off, _) => {
-                "Saved per career. Changes apply next match. Swaps require six finished items."
-            }
-            (Swaps::Conservative, _) => {
-                "At six finished items, each champion can swap once at base. Refunds are 50% of gold paid."
-            }
-            (Swaps::Adaptive, Mode::Fountain) => {
-                "One swap at base per champion. Enable Buy Anywhere for field swaps. Refunds are 50%."
-            }
-            (Swaps::Adaptive, Mode::Anywhere) => {
-                "One swap anywhere at six finished items. Refunds are 50%. Pins, boots and role gear stay."
-            }
-        }
+        "Six finished items. One regular swap plus one optional boots swap at base. Each refunds 50%."
     };
     ctx.ui_set_properties(&format!("{row}.summary"), &format!(r#"text:"{note}";"#));
 }

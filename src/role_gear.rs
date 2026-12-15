@@ -366,6 +366,19 @@ fn native_seat(seed: u64, side: usize, name: &str, lane: Option<LaneV1>) -> Opti
     }
     Some(seat.clone())
 }
+// Match a display name to its simulation seat before classifying the owner.
+// Missing role metadata must never unlock a potentially blessed pair.
+pub(crate) fn boot_owner(seed: u64, side: usize, name: &str, role: crate::build_config::Role)
+    -> Option<String>
+{
+    use crate::build_config::Role;
+    let seat = native_seat(seed, side, name, role_lane(role));
+    if seat.as_ref().is_some_and(|s| s.role != role) { return None; }
+    let choice = seat.as_ref().map(|s| s.choice).unwrap_or_default();
+    if role == Role::Any || wants_roam_boots(role, choice)
+        || crate::jungle_mode::current().applies(role) { return None; }
+    Some(seat.map(|s| s.champion).unwrap_or_else(|| name.to_string()))
+}
 /// Presentation-only lane fallback; never guess another champion's seat.
 pub(crate) fn presentation_lane(sim: &StableSim<'_>, player: usize) -> Option<LaneV1> {
     let p = sim.get_player(player)?;

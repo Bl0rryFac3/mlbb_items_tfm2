@@ -1,6 +1,8 @@
-//! One optional late-game exchange per seat. The stable simulation proposes a
+//! One regular exchange and one optional boots exchange per seat. The stable simulation proposes a
 //! trade. Only the native shop can accept it or change inventory and gold.
 use crate::shop_mode::Swaps;
+use crate::loadout::Boots;
+use crate::champion_traits::{ChampionTraits, Class, Scaling};
 use mod_api_stable::StableSim;
 use serde::{Deserialize, Serialize};
 use std::{
@@ -40,7 +42,9 @@ impl Proposal {
 struct Seat {
     // Only the shop's committed debits can establish a resale price.
     paid: [Option<u32>; SLOTS],
-    sold: Option<(usize, String)>,
+    sold: Vec<(usize, String)>,
+    boot_slot: Option<usize>,
+    regular_used: bool,
     accepts_pins: bool,
     offer: Option<Proposal>,
     immortal_until: usize,
@@ -54,7 +58,12 @@ impl Seat {
         };
         if let Some(sale) = sale {
             *amount = Some(sale.cost);
-            self.sold = Some((slot, sale.sold.clone()));
+            if crate::role_gear::is_completed_boot(base(&sale.sold)) {
+                self.boot_slot = Some(slot);
+            } else {
+                self.regular_used = true;
+            }
+            self.sold.push((slot, sale.sold.clone()));
         } else if upgrade {
             *amount = amount.and_then(|paid| paid.checked_add(gold));
         } else {
@@ -66,6 +75,7 @@ impl Seat {
 #[derive(Default)]
 struct Match {
     policy: Swaps,
+    boots: Boots,
     seats: [Seat; SEATS],
     tick: usize,
 }
@@ -75,10 +85,10 @@ thread_local! {
     static TRADING: std::cell::Cell<bool> = const {std::cell::Cell::new(false)};
 }
 
-pub(crate) fn begin(seed: u64, policy: Swaps) {
+pub(crate) fn begin(seed: u64, policy: Swaps, boots: Boots) {
     crate::tactics::shop::start_set();
     TRADING.with(|s| s.set(false));
-    crate::purchase_timeline::trace(|| format!("swap mode seed={seed} policy={policy:?}"));
+    crate::purchase_timeline::trace(|| format!("swap mode seed={seed} policy={policy:?} boots={boots:?}"));
     if policy != Swaps::Off && crate::tactics::shop::swaps_available() {
         ACTIVE.store(true, Ordering::Release);
         MATCHES.with(|m| {
@@ -89,7 +99,7 @@ pub(crate) fn begin(seed: u64, policy: Swaps) {
             all.insert(
                 seed,
                 Match {
-                    policy,
+                    policy, boots,
                     ..Match::default()
                 },
             );
@@ -200,15 +210,73 @@ fn choose(
     struggling: bool,
     protected: u8,
 ) -> Option<(usize, &'static str, &'static str)> {
+    if !complete(keys) { return None; }
+    ordinary_target(keys, threat, revive_spent, struggling, protected)
+}
+
+fn complete(keys: &[String]) -> bool {
     // The set of finished keys is static. Avoid rescanning every catalog row
     // for each of six items on every full inventory once a second.
     static FINISHED: std::sync::OnceLock<std::collections::HashSet<&'static str>> = std::sync::OnceLock::new();
     let finished = FINISHED.get_or_init(|| crate::mlbb::catalog_rows()
         .filter_map(|(k, _, tier, _, _)| (tier == 4).then_some(k)).collect());
-    if keys.len() != SLOTS || keys.iter().any(|k| !finished.contains(base(k)))
-    {
-        return None;
+    keys.len() == SLOTS && keys.iter().all(|k| finished.contains(base(k)))
+}
+
+type Pick = (usize, &'static str, &'static str);
+
+fn eligible(scope: Boots, t: ChampionTraits) -> bool {
+    match scope {
+        Boots::Off => false,
+        Boots::Marksmen => t.class == Some(Class::Range),
+        Boots::Damage => !t.tank && matches!(t.class,
+            Some(Class::Range | Class::Melee | Class::Assassin | Class::Magician)),
+        Boots::Everyone => true,
     }
+}
+
+// A champion gives up mobility only for an unmet need. Prefer a source of
+// movement on carries before adding raw damage. Avoid rebuying sold gear.
+fn boot_target(keys: &[String], unavailable: u8, t: ChampionTraits,
+    threat: &Threats, struggling: bool, sold: &[(usize, String)]) -> Option<Pick>
+{
+    if !complete(keys) { return None; }
+    let slot = keys.iter().enumerate().find_map(|(i,k)| {
+        (unavailable & (1 << i) == 0 && crate::role_gear::is_completed_boot(base(k))).then_some(i)
+    })?;
+    let has = |key: &str| keys.iter().any(|k| base(k) == key)
+        || sold.iter().any(|(_,k)| base(k) == key);
+    let carry = t.class == Some(Class::Range);
+    let mage = t.scaling == Some(Scaling::Ap) || t.class == Some(Class::Magician);
+    let defensive = t.tank || matches!(t.class, Some(Class::Tank | Class::Util));
+    let (key, reason) = if struggling && !has("immortality") && !has("winter_crown") {
+        ("immortality", "Boots: survival")
+    } else if threat.sustain >= 2 && !has("sea_halberd") && !has("glowing_wand") && !has("dominance_ice") {
+        (if defensive { "dominance_ice" } else if mage { "glowing_wand" } else { "sea_halberd" }, "Boots: anti-heal")
+    } else if defensive && threat.magic >= 3 && !has("radiant_armor") {
+        ("radiant_armor", "Boots: magic resist")
+    } else if defensive && threat.physical >= 3 && !has("antique_cuirass") {
+        ("antique_cuirass", "Boots: armor")
+    } else if defensive {
+        return None;
+    } else if mage && threat.resistance >= 2 && !has("divine_glaive") {
+        ("divine_glaive", "Boots: magic PEN")
+    } else if !mage && threat.armor >= 2 && !has("malefic_roar") && !has("malefic_gun") {
+        ("malefic_roar", "Boots: armor PEN")
+    } else if carry && !mage && !has("windtalker") && !has("golden_staff") {
+        ("windtalker", "Boots: crit + speed")
+    } else if mage && !has("holy_crystal") {
+        ("holy_crystal", "Boots: magic power")
+    } else if !mage && (carry || t.scaling.is_some()) && !has("blade_of_despair") {
+        ("blade_of_despair", "Boots: attack")
+    } else {
+        return None;
+    };
+    Some((slot, key, reason))
+}
+
+fn ordinary_target(keys: &[String], threat: &Threats, revive_spent: bool,
+    struggling: bool, protected: u8) -> Option<Pick> {
     let has = |key: &str| keys.iter().any(|k| base(k) == key);
     let find = |options: &[&str]| {
         keys.iter()
@@ -288,9 +356,10 @@ pub(crate) fn protected(keys: &[String], pins: &[Option<String>]) -> u8 {
 }
 
 // Called by final item capture just before the end-of-match tick drops this ledger.
-pub(crate) fn sold(seed: u64, team: usize, lane: usize) -> Option<(usize, String)> {
-    if team >= 2 || lane >= 5 { return None; }
-    MATCHES.with(|all| all.borrow().get(&seed)?.seats[team * 5 + lane].sold.clone())
+pub(crate) fn sold(seed: u64, team: usize, lane: usize) -> Vec<(usize, String)> {
+    if team >= 2 || lane >= 5 { return vec![]; }
+    MATCHES.with(|all| all.borrow().get(&seed).map(|m|
+        m.seats[team * 5 + lane].sold.clone()).unwrap_or_default())
 }
 
 pub(crate) fn tick(sim: &StableSim<'_>) {
@@ -330,7 +399,7 @@ pub(crate) fn tick(sim: &StableSim<'_>) {
             if seat.immortal_until > now && seat.immortal_until > ready {
                 crate::mlbb::rules::keep_item_ready(sim, id, "immortality", seat.immortal_until);
             }
-            if seat.sold.is_some()
+            if (seat.regular_used && (m.boots == Boots::Off || seat.boot_slot.is_some()))
                 || p.item_count() != SLOTS
                 || !p.is_alive()
                 || !entity.is_alive()
@@ -352,15 +421,32 @@ pub(crate) fn tick(sim: &StableSim<'_>) {
             }
             let Some(champ) = entity.name() else { continue };
             let role = crate::build_config::Role::from_lane_code(lane);
-            let locked = protected(&keys, &pins_for(seat.accepts_pins, &champ, role));
+            let owner = if m.boots != Boots::Off && seat.boot_slot.is_none() {
+                crate::role_gear::boot_owner(seed, side, &champ, role)
+            } else { None };
+            let mut locked = protected(&keys, &pins_for(seat.accepts_pins, &champ, role));
+            if let Some(key) = &owner {
+                locked |= protected(&keys, &pins_for(seat.accepts_pins, key, role));
+            }
+            // A second sale cannot immediately discard the boots replacement.
+            if let Some(slot) = seat.boot_slot { locked |= 1 << slot; }
             let threats = enemy[side].get_or_insert_with(|| threats(sim, side));
-            let Some((slot, target, reason)) =
+            let regular = if seat.regular_used { None } else {
                 choose(&keys, threats, seat.immortal_until > now, p.deaths() >= 3, locked)
-            else {
-                continue;
             };
+            let boots = owner.as_deref().and_then(|key| {
+                let traits = crate::champion_traits::traits(key).unwrap_or_default();
+                if !eligible(m.boots, traits) { return None; }
+                boot_target(&keys, locked, traits, threats, p.deaths() >= 3, &seat.sold)
+            });
+            let choices = if regular.is_some_and(|(_,key,_)| key == "winter_crown") {
+                [regular, boots]
+            } else { [boots, regular] };
+            for (slot, target, reason) in choices.into_iter().flatten() {
             let sold = keys[slot].clone();
-            let target = if sold.starts_with("mythical_") {
+            let target = if sold.starts_with("mythical_") ||
+                (crate::role_gear::is_completed_boot(base(&sold)) &&
+                 matches!(crate::item_tiers::rule(), crate::item_tiers::Rule::FirstItemRadiant) && slot == 0) {
                 format!("mythical_{target}")
             } else {
                 target.to_owned()
@@ -393,10 +479,12 @@ pub(crate) fn tick(sim: &StableSim<'_>) {
             }
             seat.offer = Some(Proposal {
                 slot,
-                items: keys,
+                items: keys.clone(),
                 target,
                 sale,
             });
+            break;
+            }
         }
     });
 }
@@ -445,7 +533,7 @@ mod tests {
         }
         assert_eq!(quote(3860, 1930, 500), None);
         assert_eq!(quote(0, 1930, 5000), None);
-        assert!(seat.sold.is_none());
+        assert!(seat.sold.is_empty());
         seat.record(
             0,
             true,
@@ -457,7 +545,7 @@ mod tests {
                 reason: String::new(),
             }),
         );
-        assert!(seat.sold.is_some());
+        assert!(seat.regular_used);
         assert_eq!(seat.paid[0], Some(1700));
         assert_eq!(seat.paid[1], Some(100));
     }
@@ -507,5 +595,69 @@ mod tests {
         let p: crate::purchase_timeline::Purchase = serde_json::from_str(raw).unwrap();
         assert!(p.sale.is_none());
         assert_eq!(serde_json::to_string(&p).unwrap(), raw);
+    }
+}
+
+#[cfg(test)]
+mod boot_tests {
+    use super::*;
+    fn carry() -> ChampionTraits {
+        ChampionTraits { class: Some(Class::Range), scaling: Some(Scaling::Ad), ..Default::default() }
+    }
+    fn items() -> Vec<String> {
+        ["swift_boots","berserkers_fury","demon_hunter_sword","haas_claws",
+         "hunter_strike","great_dragon_spear"].map(str::to_owned).to_vec()
+    }
+    #[test]
+    fn scopes_use_class_and_never_assume_every_ranged_hero_is_a_marksman() {
+        let mage = ChampionTraits { class: Some(Class::Magician), ranged: Some(true), ..Default::default() };
+        let tank = ChampionTraits { class: Some(Class::Melee), tank:true, ..Default::default() };
+        assert!(!eligible(Boots::Off,carry()));
+        assert!(eligible(Boots::Marksmen,carry()));
+        assert!(!eligible(Boots::Marksmen,mage));
+        assert!(eligible(Boots::Damage,mage));
+        assert!(!eligible(Boots::Damage,tank));
+        assert!(eligible(Boots::Everyone,tank));
+        assert!(!eligible(Boots::Damage,ChampionTraits::default()));
+    }
+    #[test]
+    fn boots_cover_all_five_needs_with_no_duplicate_or_pinned_sales() {
+        let mut k = items();
+        let pick = |k:&[String], t:&Threats, deaths, mask|
+            boot_target(k,mask,carry(),t,deaths,&[]).map(|p| p.1);
+        let mut t = Threats::default();
+        assert_eq!(pick(&k,&t,false,0),Some("windtalker"));
+        assert_eq!(pick(&k,&t,true,0),Some("immortality"));
+        assert_eq!(pick(&k,&t,false,1), None);
+        assert_eq!(pick(&k[..5],&t,false,0),None);
+        k[3] = "mlbb_dagger".into();
+        assert_eq!(pick(&k,&t,false,0),None);
+        k[3] = "mythical_windtalker".into();
+        assert_eq!(pick(&k,&t,false,0),Some("blade_of_despair"));
+        t.armor = 3;
+        assert_eq!(pick(&k,&t,false,0),Some("malefic_roar"));
+        t.sustain = 2;
+        assert_eq!(pick(&k,&t,false,0),Some("sea_halberd"));
+        k[0] = "boots".into();
+        assert_eq!(pick(&k,&t,false,0),None);
+    }
+    #[test]
+    fn each_allowance_is_spent_only_on_its_own_committed_trade() {
+        for first_boot in [true,false] {
+            let mut s = Seat::default();
+            for boot in [first_boot,!first_boot] {
+                let sale = Sale { sold: if boot {"swift_boots"} else {"blade_of_despair"}.into(),
+                    refund: 300, cost: 800, reason: String::new() };
+                s.record(if boot {0} else {1},false,500,Some(&sale));
+                if s.sold.len()==1 {
+                    assert_eq!(s.regular_used,!first_boot);
+                    assert_eq!(s.boot_slot.is_some(),first_boot);
+                }
+            }
+            assert_eq!(s.sold.len(),2);
+            assert_eq!(s.boot_slot,Some(0));
+            assert!(s.regular_used);
+            assert_eq!(s.paid[..2],[Some(800);2]);
+        }
     }
 }

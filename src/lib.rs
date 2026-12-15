@@ -20,6 +20,8 @@ mod first_slot_rules;
 mod jungle_mode;
 mod shop_mode;
 mod swaps;
+mod loadout;
+mod original;
 mod purchase_timeline;
 mod jungle_order;
 mod legacy_gear;

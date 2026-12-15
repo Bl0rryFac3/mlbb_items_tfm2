@@ -555,7 +555,7 @@ struct Sustain {
 }
 
 // Basic-hit, skill-hit, or either. Items outside this table keep native vamp.
-pub(super) fn sustain_kind(key: &str) -> Option<usize> {
+pub(crate) fn sustain_kind(key: &str) -> Option<usize> {
     match base(key) {
         "feather_of_heaven" | "wind_of_nature" | "vampire_mallet" | "magic_blade"
         | "rose_gold_meteor" => Some(0),
@@ -706,6 +706,7 @@ pub(super) fn note_inventory(ctx: &StableSim<'_>) {
     let game = crate::heal_shield_power::game_of(ctx);
     let mut entries = HashMap::new();
     let mut sustain_entries = HashMap::new();
+    let profile = crate::shop_mode::profile(crate::role_gear::simulation_seed(ctx));
     for i in 0..ctx.player_count() {
         let Some(p) = ctx.player_at(i) else {
             continue;
@@ -733,7 +734,8 @@ pub(super) fn note_inventory(ctx: &StableSim<'_>) {
                     let configured = field.map_or(configured, |field| {
                         crate::passive_tuning::value(family, field, configured as f64) as usize
                     });
-                    sustain.note_flat(&key, configured);
+                    let rate = crate::original::value(profile, &key, "vamp", configured as i64);
+                    sustain.note_flat(&key, rate as usize);
                 }
             }
             let base = base(&key);
@@ -747,12 +749,9 @@ pub(super) fn note_inventory(ctx: &StableSim<'_>) {
                     .copied()
                     .unwrap_or(0)
                     .max(0) as usize;
-                pen.flat_ap += s
-                    .stats
-                    .get("flat_magic_penetration")
-                    .copied()
-                    .unwrap_or(0)
-                    .max(0) as usize;
+                let magic = s.stats.get("flat_magic_penetration").copied().unwrap_or(0);
+                pen.flat_ap += crate::original::value(profile, base, "flat_magic_penetration",
+                    i64::from(magic)).max(0) as usize;
             }
             pen.armor_buster |= matches!(base, "malefic_roar" | "malefic_gun");
             pen.malefic_roar |= base == "malefic_roar";

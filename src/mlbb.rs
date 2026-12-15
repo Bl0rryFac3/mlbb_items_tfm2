@@ -1718,7 +1718,8 @@ impl StableItem for MlbbItem {
                 .filter(|key| rules::base(key) == self.spec.key)
                 .count()
                 .max(1) as i32;
-            let per_copy = *force;
+            let profile = crate::shop_mode::profile(crate::role_gear::simulation_seed(ctx));
+            let per_copy = crate::original::value(profile, &self.spec.key, "adaptive_force", i64::from(*force)) as i32;
             let force = per_copy * copies;
             self.buff(
                 ctx,

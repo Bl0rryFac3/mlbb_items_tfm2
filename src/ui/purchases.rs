@@ -61,7 +61,14 @@ fn event(ctx: &mut StableClient<'_>) {
     }
     let Ok(mut lock) = VIEW.lock() else { return };
     let view = lock.get_or_insert_with(View::default);
-    match event.path.rsplit('.').next().unwrap_or_default() {
+    apply_click(view, event.path.rsplit('.').next().unwrap_or_default());
+}
+
+fn apply_click(view: &mut View, button: &str) {
+    // The host may retain callbacks for earlier instances of this screen.
+    // Each rendered panel can consume one action before sync repaints it.
+    if view.dirty { return; }
+    match button {
         OPEN => view.visible = true,
         "close" => view.visible = false,
         side @ ("both" | "blue" | "red") => {
@@ -288,5 +295,28 @@ pub(super) fn sync(ctx: &mut StableClient<'_>) {
             let cell = format!("{path}.{button}");
             if ctx.ui_exists(&cell) { EVENTS.register(ctx, &cell); }
         }
+    }
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn repeated_callbacks_for_one_click_do_not_skip_pages_or_undo_filters() {
+        let mut view = View { visible: true, can_advance: true, ..View::default() };
+        for _ in 0..3 { apply_click(&mut view, "next"); }
+        assert_eq!(view.page, 1);
+        view.dirty = false;
+        apply_click(&mut view, "next");
+        assert_eq!(view.page, 2);
+        view.dirty = false;
+        for _ in 0..2 { apply_click(&mut view, "trades"); }
+        assert!(view.trades);
+        assert_eq!(view.page, 0);
+        view.dirty = false;
+        apply_click(&mut view, "trades");
+        assert!(!view.trades);
     }
 }

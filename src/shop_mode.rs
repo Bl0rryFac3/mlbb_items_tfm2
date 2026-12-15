@@ -1,5 +1,6 @@
 //! Career purchase policy, frozen for a set when its simulation starts.
 mod legacy;
+use crate::loadout::{self, Rules};
 use std::{
     cell::Cell,
     collections::{HashMap, VecDeque},
@@ -116,6 +117,7 @@ static ANYWHERE: AtomicBool = AtomicBool::new(false);
 struct SetModes {
     modes: HashMap<u64, Mode>,
     swaps: HashMap<u64, Swaps>,
+    equipment: HashMap<u64, Rules>,
     opening: HashMap<u64, usize>,
     legacy: legacy::Index,
     order: VecDeque<u64>,
@@ -156,6 +158,7 @@ impl SetModes {
         }
         if self.order.len() > SET_LIMIT {
             if let Some(old) = self.order.pop_front() {
+                self.equipment.remove(&old);
                 self.opening.remove(&old);
                 self.swaps.remove(&old);
                 self.modes.remove(&old);
@@ -170,6 +173,7 @@ impl SetModes {
 
 static SETS: Mutex<Option<SetModes>> = Mutex::new(None);
 thread_local! {
+    static RULE_CACHE: Cell<Option<(u64, u64, Rules)>> = const { Cell::new(None) };
     static CACHED: Cell<Option<(u64, u64, Mode)>> = const { Cell::new(None) };
 }
 
@@ -267,6 +271,7 @@ pub(crate) fn before_opening(sim: &StableSim<'_>) {
 pub(crate) fn sync_client(ctx: &mut StableClient<'_>) {
     if !ctx.save_can_write() {
         if CLIENT.load(Ordering::Relaxed) != u64::MAX {
+            loadout::reset();
             CLIENT.store(u64::MAX, Ordering::Release);
             CAREER.set(false);
         }
@@ -276,7 +281,9 @@ pub(crate) fn sync_client(ctx: &mut StableClient<'_>) {
         return;
     }
     let generation = crate::item_stats::save_generation();
-    if CLIENT.swap(generation, Ordering::AcqRel) != generation {
+    let fresh = CLIENT.swap(generation, Ordering::AcqRel) != generation;
+    loadout::client(ctx, fresh, COMMAND);
+    if fresh {
         publish(Mode::load(ctx.save_get_string(SETTING).as_deref()));
         SWAPS.store(
             Swaps::load(ctx.save_get_string(SWAP_SETTING).as_deref()) as u8,
@@ -322,6 +329,7 @@ pub(crate) fn server_started(ctx: &StableServerCtx<'_>) {
     );
     SWAP_PENDING.store(NO_SELECTION, Ordering::Release);
     SWAP_REQUEST.store(NO_SELECTION, Ordering::Release);
+    loadout::restore(ctx);
     let mut history = SetModes::default();
     if let Some(values) = ctx.save_get_string(POLICIES)
         .and_then(|data| serde_json::from_str::<Vec<(u64, bool, u8)>>(&data).ok()) {
@@ -370,6 +378,16 @@ pub(crate) fn server_started(ctx: &StableServerCtx<'_>) {
             history.note_opening(seed, gold);
         }
     }
+    if let Some(rows) = ctx.save_get_string(loadout::HISTORY)
+        .and_then(|s| serde_json::from_str::<Vec<(u64, Rules)>>(&s).ok())
+    {
+        for (id, rules) in rows {
+            if history.modes.contains_key(&id) {
+                let policy = history.swaps.get(&id).copied().unwrap_or_default();
+                history.equipment.insert(id, rules.checked().frozen(policy));
+            }
+        }
+    }
     history.persisted = history.revision;
     for seed in history.order.clone() {
         if !history.opening.contains_key(&seed) {
@@ -393,6 +411,7 @@ pub(crate) fn server_started(ctx: &StableServerCtx<'_>) {
 }
 
 pub(crate) fn sync_server(ctx: &mut StableServerCtx<'_>) {
+    loadout::server(ctx);
     let swap = SWAP_PENDING.load(Ordering::Acquire);
     if swap != NO_SELECTION
         && !crate::multiplayer::active()
@@ -434,11 +453,15 @@ fn persist_history(ctx: &mut StableClient<'_>) {
         let openings = history.order.iter().filter_map(|seed| {
             history.opening.get(seed).map(|gold| (*seed, *gold))
         }).collect::<Vec<_>>();
-        Some((history.revision, seeds, swaps, policies, openings))
+        let rules = history.order.iter().filter_map(|seed| {
+            history.equipment.get(seed).map(|r| (*seed, *r))
+        }).collect::<Vec<_>>();
+        Some((history.revision, seeds, swaps, policies, openings, rules))
     });
-    if let Some((revision, seeds, swaps, policies, openings)) = snapshot {
+    if let Some((revision, seeds, swaps, policies, openings, rules)) = snapshot {
         if let Ok(text) = serde_json::to_string(&seeds) {
-            if serde_json::to_string(&openings).is_ok_and(|s| ctx.save_set_string(OPENINGS, &s))
+            if serde_json::to_string(&rules).is_ok_and(|s| ctx.save_set_string(loadout::HISTORY, &s))
+                && serde_json::to_string(&openings).is_ok_and(|s| ctx.save_set_string(OPENINGS, &s))
                 && serde_json::to_string(&policies).is_ok_and(|s| ctx.save_set_string(POLICIES, &s))
                 && ctx.save_set_string(HISTORY, &text)
                 && serde_json::to_string(&swaps).is_ok_and(|s| ctx.save_set_string(SWAP_HISTORY, &s))
@@ -491,24 +514,49 @@ pub(crate) fn begin(sim: &StableSim<'_>) {
         let mode = if replay {
             history.modes.get(&seed).copied().unwrap_or_default()
         } else {
-            history.insert(seed, selected(), swaps())
+            let policy = swaps();
+            if !history.modes.contains_key(&seed) {
+                let rules = loadout::selected().frozen(policy);
+                if rules != Rules::default() { history.equipment.insert(seed, rules); }
+            }
+            history.insert(seed, selected(), policy)
         };
         if let Some(gold) = opening {
             history.note_opening(seed, gold);
         }
         let policy = history.swaps.get(&seed).copied().unwrap_or_default();
-        crate::swaps::begin(seed, policy);
+        let rules = history.equipment.get(&seed).copied().unwrap_or_default();
+        RULE_CACHE.with(|c| c.set(Some((REVISIONS.load(Ordering::Acquire), seed, rules))));
+        crate::swaps::begin(seed, policy, rules.boots);
         if replay {
             crate::purchase_timeline::trace(|| format!(
                 "replay seed={seed} original opening={:?}", history.opening.get(&seed)
             ));
         }
         crate::purchase_timeline::trace(|| format!(
-            "set rules seed={seed} shop={mode:?} swaps={policy:?} origin={:?} known={}",
+            "set rules seed={seed} shop={mode:?} swaps={policy:?} rules={rules:?} origin={:?} known={}",
             sim.sim_origin().map(|o| o.kind), history.modes.contains_key(&seed)
         ));
         CACHED.with(|slot| slot.set(Some((REVISIONS.load(Ordering::Acquire), seed, mode))));
     }
+}
+
+// A replay never inherits the current career choice. A set recorded before
+// v1.12 or no longer in the bounded history always uses the old behavior.
+pub(crate) fn profile(seed: u64) -> loadout::Profile {
+    if seed == 0 || crate::multiplayer::active() { return Default::default(); }
+    let rev = REVISIONS.load(Ordering::Acquire);
+    RULE_CACHE.with(|c| {
+        if let Some((epoch, id, rules)) = c.get() {
+            if epoch == rev && id == seed { return rules.stats; }
+        }
+        let rules = SETS.lock().ok().and_then(|s| {
+            let h = s.as_ref()?;
+            h.modes.contains_key(&seed).then(|| h.equipment.get(&seed).copied().unwrap_or_default())
+        });
+        if let Some(r) = rules { c.set(Some((rev, seed, r))); }
+        rules.unwrap_or_default().stats
+    })
 }
 
 pub(crate) fn allow(seed: u64) -> bool {
