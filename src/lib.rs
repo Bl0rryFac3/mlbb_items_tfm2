@@ -20,6 +20,7 @@ mod first_slot_rules;
 mod jungle_mode;
 mod shop_mode;
 mod swaps;
+mod potions;
 mod loadout;
 mod original;
 mod purchase_timeline;

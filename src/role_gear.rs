@@ -431,6 +431,9 @@ struct Carrier {
     jungle_stacks: usize,
     boots: bool,
     earned: usize,
+    force: Force,
+    next_harass: usize,
+    hunter_until: usize,
     legacy_assist_paid: usize,
     assists: usize,
     kills: usize,
@@ -663,6 +666,34 @@ pub(crate) fn landing(
     })
 }
 
+// Boots alone forward role events, once per direct hit regardless of inventory size.
+// Resolve lethal claims on the next simulation update after checking target health.
+pub(crate) fn sdk_hit(sim:&StableSim<'_>,source:usize,target:usize,damage:usize,killed:bool) {
+    if source==target || PROC.with(Cell::get) {return}
+    let game=game_id(sim);
+    GAMES.with(|all| {
+        let Ok(mut all)=all.try_borrow_mut() else {return};
+        let Some(g)=all.get_mut(&game) else {return};
+        if g.hits.len()>=512 {return}
+        let Some(c)=g.carriers.get(&source) else {return};
+        let jungle=g.mode==crate::jungle_mode::Mode::Retribution && c.lane==Some(LaneV1::Jungle);
+        let roam=c.choice.roam!=Roam::None && crate::shop_mode::rules(g.seed).modern_roam;
+        if !(jungle || roam) {return}
+        let neutral=g.neutral_targets.contains(&target);
+        let Some(e)=sim.get_entity(target) else {
+            if killed && neutral && jungle {g.hits.push(Hit{source,target,lethal:true,dire_eligible:false});}
+            return;
+        };
+        if !(neutral && jungle || e.is_champion() && e.team()!=c.team) {return}
+        let (hp,max)=e.hp();
+        let lost=damage.saturating_sub(e.shield());
+        g.revealed.insert(source);
+        g.revealed.insert(target);
+        g.hits.push(Hit{source,target,lethal:killed || lost>=hp,
+            dire_eligible:hp.saturating_sub(lost)*100<=max*35});
+    })
+}
+
 fn bonus(sim: &mut StableSim<'_>, source: usize, target: usize, amount: usize) {
     struct Guard(bool);
     impl Drop for Guard {
@@ -716,6 +747,10 @@ pub(crate) fn tick(sim: &mut StableSim<'_>) {
     bind_carriers(sim, &mut g);
     let cfg = settings();
     let modern = g.mode == crate::jungle_mode::Mode::Retribution;
+    let equipment = crate::shop_mode::rules(seed);
+    let new_roam = equipment.modern_roam;
+    let roam_goal = if new_roam { modern_goal(cfg) } else { 0 };
+    let conceal_cd = if new_roam { 60. } else { cfg.conceal_cooldown_seconds };
     let now = sim.tick();
     g.tick = now;
     g.processed_tick = Some(now);
@@ -744,10 +779,11 @@ pub(crate) fn tick(sim: &mut StableSim<'_>) {
         c.kills = p.kills();
         if modern && c.lane == Some(LaneV1::Jungle) {
             let before = (c.retribution.equipped, c.retribution.completed, c.retribution.credits);
+            c.retribution.modern = equipment.modern_boots;
             c.retribution.update(&keys, delta_kills + delta_assists);
             if before != (c.retribution.equipped, c.retribution.completed, c.retribution.credits) {
                 crate::retribution::trace(|| format!(
-                    "seed={} player={} tick={now} gear={keys:?} blessing={} progress={}/5",
+                    "seed={} player={} tick={now} gear={keys:?} blessing={} progress={}",
                     g.seed, c.player, c.retribution.blessing.label(), c.retribution.credits,
                 ));
             }
@@ -765,6 +801,12 @@ pub(crate) fn tick(sim: &mut StableSim<'_>) {
             .champion()
             .filter(|e| e.is_alive())
             .map_or(0, |e| e.hp().1);
+            if c.retribution.modern && c.retribution.credits >= crate::retribution::MASTERY &&
+                c.retribution.equipped && now % 30 == 0 && sim.get_entity(id).is_some_and(|e| e.is_alive()) {
+                crate::refresh_buff(sim,id,"mlbb_mastery",&BuffV1{
+                    attack:5, magic_power:5,hp:50,..BuffV1::timed("mlbb_mastery",35)
+                });
+            }
         if c.has_jungle_item && delta_kills + delta_assists > 0 {
             sim.player_add_gold(c.player, ((delta_kills + delta_assists) * 10) as i64);
             if c.jungle_key
@@ -779,6 +821,16 @@ pub(crate) fn tick(sim: &mut StableSim<'_>) {
                 };
                 crate::heal_shield_power::unraised(|| {
                     sim.heal(id, id, max * percent * delta_kills / 1000)
+                });
+            }
+        }
+        if new_roam && c.choice.roam == Roam::DireHit && now % 15 == 0 {
+            let pos = sim.get_entity(id).filter(|e| e.is_alive() && c.boots && c.earned >= roam_goal).map(|e|e.pos());
+            c.force.step(pos);
+            if c.force.stacks > 0 {
+                crate::refresh_buff(sim,id,"mlbb_force",&BuffV1 {
+                    move_speed_mult: i32::from(c.force.stacks)/4,
+                    ..BuffV1::timed("mlbb_force",17)
                 });
             }
         }
@@ -879,9 +931,30 @@ pub(crate) fn tick(sim: &mut StableSim<'_>) {
         let Some(c) = g.carriers.get_mut(&hit.source) else {
             continue;
         };
+        // One Hunter pulse per second. Native neutral kills already credited above.
+        if modern && c.retribution.modern && c.retribution.equipped && now >= c.hunter_until
+            && !matches!(c.retribution.blessing,Retribution::None | Retribution::Auto)
+            && g.neutral_targets.contains(&hit.target)
+            && sim.get_entity(hit.target).is_some_and(|e|e.is_alive() && e.is_targetable())
+            && sim.get_entity(c.entity).is_some_and(|e|e.is_alive()) {
+            let dmg=sim.get_entity(c.entity).map_or(0,|e| 4 + e.level().min(15) + e.hp().1/500);
+            c.hunter_until=now+crate::ticks(1.);
+            crate::retribution::trace(||format!("hunter seed={} player={} tick={now} damage={dmg}",g.seed,c.player));
+            sim.deal_damage_typed(c.entity,hit.target,dmg,DamageTypeV1::Fixed,AttackTypeV1::Item);
+            if sim.get_entity(hit.target).is_none_or(|e|!e.is_alive()) && g.dead_monsters.insert(hit.target) {
+                c.retribution.credit(1);
+            }
+        }
+        if new_roam && c.boots && c.choice.roam != Roam::None && now >= c.next_harass
+            && sim.get_entity(hit.target).is_some_and(|e|e.is_champion() && e.team()!=c.team)
+            && sim.player_add_gold(c.player,3) {
+            c.earned=(c.earned+3).min(cfg.full_power_gold);
+            c.next_harass=now+crate::ticks(15.);
+            crate::retribution::trace(||format!("thriving seed={} player={} tick={now} earned={}",g.seed,c.player,c.earned));
+        }
         if c.choice.roam != Roam::DireHit
             || !c.boots
-            || now < c.dire_at
+            || c.earned < roam_goal || now < c.dire_at
         {
             continue;
         }
@@ -892,7 +965,13 @@ pub(crate) fn tick(sim: &mut StableSim<'_>) {
         else {
             continue;
         };
-        if hit.dire_eligible {
+        if new_roam {
+            if let Some(damage) = c.force.consume() {
+                crate::retribution::trace(||format!("force seed={} player={} tick={now} target={} damage={damage}",g.seed,c.player,hit.target));
+                sim.entity_remove_buff(c.entity, "mlbb_force");
+                sim.deal_damage_typed(c.entity,hit.target,damage,DamageTypeV1::Fixed,AttackTypeV1::Item);
+            }
+        } else if hit.dire_eligible {
             c.dire_at = now + crate::ticks(cfg.dire_hit_cooldown_seconds);
             bonus(
                 sim,
@@ -954,7 +1033,7 @@ pub(crate) fn tick(sim: &mut StableSim<'_>) {
             Roam::Favor => now >= c.favor_at && !aids.is_empty(),
             _ => false,
         };
-        if !c.boots || !needs_allies
+        if !c.boots || c.earned < roam_goal || !needs_allies
             || !sim.get_entity(id).is_some_and(|e| e.is_alive())
         {
             continue;
@@ -992,7 +1071,7 @@ pub(crate) fn tick(sim: &mut StableSim<'_>) {
             Roam::Favor
                 if now >= c.favor_at
                     && aids.iter().any(|(target, _)| {
-                        sim.get_entity(*target).is_some_and(|e| e.team() == c.team)
+                        (!new_roam || *target != id) && sim.get_entity(*target).is_some_and(|e| e.team() == c.team)
                     }) =>
             {
                 if let Some(target) = allies
@@ -1003,10 +1082,11 @@ pub(crate) fn tick(sim: &mut StableSim<'_>) {
                     .map(|x| x.0)
                 {
                     c.favor_at = now + crate::ticks(cfg.favor_cooldown_seconds);
+                    crate::retribution::trace(||format!("favor seed={} player={} tick={now} target={target} modern={new_roam}",g.seed,c.player));
                     sim.heal(
                         id,
                         target,
-                        interpolate(c.earned, cfg.favor_heal_min, cfg.favor_heal_max, cfg),
+                        if new_roam { 400 } else { interpolate(c.earned, cfg.favor_heal_min, cfg.favor_heal_max, cfg) },
                     );
                 }
             }
@@ -1029,11 +1109,12 @@ pub(crate) fn tick(sim: &mut StableSim<'_>) {
                                 .pow(2)
                 });
                 if enemy_close {
-                    c.conceal_at = now + crate::ticks(cfg.conceal_cooldown_seconds);
+                    c.conceal_at = now + crate::ticks(conceal_cd);
                     for a in allies {
                         if now >= g.conceal_ready.get(&a).copied().unwrap_or(0) {
+                            crate::retribution::trace(||format!("conceal seed={} player={} tick={now} target={a} modern={new_roam}",g.seed,c.player));
                             g.conceal_ready
-                                .insert(a, now + crate::ticks(cfg.conceal_cooldown_seconds));
+                                .insert(a, now + crate::ticks(conceal_cd));
                             g.conceal
                                 .insert(a, now + crate::ticks(cfg.conceal_duration_seconds));
                             let speed = interpolate(
@@ -1047,7 +1128,7 @@ pub(crate) fn tick(sim: &mut StableSim<'_>) {
                                 a,
                                 "mlbb_roam_conceal",
                                 &BuffV1 {
-                                    move_speed_mult: speed,
+                                    move_speed_mult: if new_roam { 40 } else { speed },
                                     ..BuffV1::timed(
                                         "mlbb_roam_conceal",
                                         crate::ticks(cfg.conceal_duration_seconds),
@@ -1075,9 +1156,11 @@ pub(crate) fn tick(sim: &mut StableSim<'_>) {
             id,
             "mlbb_roam_encourage",
             &BuffV1 {
-                attack: ad,
-                magic_power: ap,
-                attack_speed_mult: cfg.encourage_attack_speed,
+                attack: if new_roam {0} else {ad},
+                magic_power: if new_roam {0} else {ap},
+                attack_speed_mult: if new_roam {0} else {cfg.encourage_attack_speed},
+                defence: if new_roam {20} else {0},
+                magic_resistance: if new_roam {20} else {0},
                 ..BuffV1::timed("mlbb_roam_encourage", 2)
             },
         );
@@ -1118,7 +1201,7 @@ pub(crate) fn tick(sim: &mut StableSim<'_>) {
                 c.retribution.credit(1);
             }
             crate::retribution::trace(|| {
-                format!("seed={} player={} tick={now} {} {:?} target={target} {}/5", g.seed, c.player, c.retribution.blessing.label(), cast.priority, c.retribution.credits)
+                format!("seed={} player={} tick={now} {} {:?} target={target} credits={}", g.seed, c.player, c.retribution.blessing.label(), cast.priority, c.retribution.credits)
             });
         }
     }
@@ -1416,6 +1499,8 @@ pub(crate) struct RoamStatus {
     pub alive: bool,
     pub earned: usize,
     pub unlock: usize,
+    pub modern: bool,
+    pub force: u8,
     pub full_power: usize,
     pub ready_at: usize,
     pub concealed_until: usize,
@@ -1438,12 +1523,21 @@ impl RoamStatus {
             );
         }
         let goal = self.full_power;
-        let title = format!("{} · Growth {}/{}", self.roam.label(), self.earned, goal);
+        let title = if self.modern && self.earned < self.unlock {
+            format!("{} · {}/{} G",self.roam.label(),self.earned,self.unlock)
+        } else if self.modern && self.roam == Roam::DireHit {
+            format!("Dire Hit · Force {}/40",self.force)
+        } else if self.modern { self.roam.label().to_string() }
+        else {format!("{} · Growth {}/{}", self.roam.label(), self.earned, goal)};
         let (state, color) = if !self.boots {
             ("Needs boots".into(), "#d6be7aff")
         } else if !self.alive {
             ("Dead".into(), "#aeb4c3ff")
 
+        } else if self.modern && self.earned < self.unlock {
+            ("Earning Thriving gold".into(),"#d6be7aff")
+        } else if self.modern && self.roam == Roam::DireHit && self.force < 20 {
+            ("Move to charge".into(),"#d6be7aff")
         } else if self.concealed_until > now {
             (
                 format!("Active {}s", remaining_seconds(self.concealed_until, now)),
@@ -1568,7 +1662,9 @@ fn publish_roam_status(sim: &StableSim<'_>, g: &Game, cfg: &Settings) {
                         .collect(),
                     alive: p.champion().is_some_and(|e| e.is_alive()),
                     earned: c.earned,
-                    unlock: 0,
+                    modern: crate::shop_mode::rules(g.seed).modern_roam,
+                    force: c.force.stacks,
+                    unlock: modern_goal(cfg),
                     full_power: cfg.full_power_gold,
                     ready_at: match c.choice.roam {
                         Roam::Favor => c.favor_at,
@@ -1630,7 +1726,9 @@ pub(crate) fn shown_roam_status(
         boot_slots: vec![],
         alive: false,
         earned: 0,
-        unlock: 0,
+        modern: crate::loadout::selected().modern_roam,
+        force: 0,
+        unlock: modern_goal(settings()),
         full_power: settings().full_power_gold,
         ready_at: 0,
         concealed_until: 0,
@@ -1685,6 +1783,10 @@ pub(crate) fn badge_colour(roam: Roam) -> Option<&'static str> {
 pub(crate) fn selected_roam_description(status: &RoamStatus, now: usize) -> String {
     let cfg = settings();
     let effect=match status.roam {
+        Roam::Favor if status.modern=>"Aiding another ally heals the lowest HP injured ally nearby for 400 HP. Cooldown 15s.".into(),
+        Roam::Encourage if status.modern=>"Nearby allies gain 20 Armor and 20 Magic Resist.".into(),
+        Roam::Conceal if status.modern=>"Conceals nearby allies with 40% Movement Speed for up to 5s. Cooldown 60s.".into(),
+        Roam::DireHit if status.modern=>"Move to build Force and gain up to 10% Movement Speed. At 20 or more, a hero hit consumes all Force for 2 true damage per stack.".into(),
         Roam::Favor=>format!("Healing or shielding another ally restores {}–{} HP to the nearby injured ally with the lowest HP. Cooldown: {}s.",cfg.favor_heal_min,cfg.favor_heal_max,cfg.favor_cooldown_seconds),
         Roam::Encourage=>format!("Nearby allies gain {}–{} Attack, {}–{} Magic Power and {}% Attack Speed. Does not stack with another Encourage aura.",cfg.encourage_attack_min,cfg.encourage_attack_max,cfg.encourage_power_min,cfg.encourage_power_max,cfg.encourage_attack_speed),
         Roam::Conceal=>format!("Automatically conceals nearby allies and grants {}–{}% Movement Speed for up to {}s. Damage ends the effect. Cooldown: {}s.",cfg.conceal_speed_min,cfg.conceal_speed_max,cfg.conceal_duration_seconds,cfg.conceal_cooldown_seconds),
@@ -1746,4 +1848,37 @@ fn order_classic_row(champion:&str,role:crate::build_config::Role,choice:Choice,
     };
     row.insert(0, Some(boot));
     row
+}
+
+// A quarter-second movement sample avoids depending on frame rate and prevents
+// a long dash or teleport from instantly charging an entire attack.
+#[derive(Default)]
+struct Force {
+    last: Option<(u64,u64)>,
+    stacks: u8,
+}
+impl Force {
+    fn step(&mut self,pos:Option<(u64,u64)>) {
+        if pos.is_none() { self.stacks=0; }
+        else if self.last.is_some() && self.last != pos { self.stacks=(self.stacks+1).min(40); }
+        self.last=pos;
+    }
+    fn consume(&mut self)->Option<usize> {
+        if self.stacks < 20 { return None; }
+        Some(2*usize::from(std::mem::take(&mut self.stacks)))
+    }
+}
+fn modern_goal(cfg:&Settings)->usize {
+    (if cfg.unlock_gold==0 {60} else {cfg.unlock_gold}).min(cfg.full_power_gold)
+}
+#[test]
+fn force_requires_movement_and_consumes_once() {
+    let mut f=Force::default();
+    for x in 0..20 {f.step(Some((x,1)));}
+    f.step(Some((19,1)));
+    assert_eq!(f.consume(),None);
+    f.step(Some((20,1)));assert_eq!(f.consume(),Some(40));
+    assert_eq!(f.consume(),None);
+    for x in 1..90 {f.step(Some((x,2)));}
+    assert_eq!(f.stacks,40);f.step(None);assert_eq!(f.stacks,0);
 }

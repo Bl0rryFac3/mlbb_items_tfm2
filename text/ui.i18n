@@ -252,7 +252,14 @@
       "list_and": "{A} and {B}",
       "list_sep": ", ",
       "passive_stat": "passive {Stat}",
-      "passive_alone": "passive"
+      "passive_alone": "passive",
+      "notes_on": "Item Patch Notes On",
+      "notes_off": "Item Patch Notes Off",
+      "notes_hint": "Only future item news changes. Balance updates and existing messages stay the same.",
+      "automatic_on": "Automatic Item Patches On",
+      "automatic_off": "Automatic Item Patches Off",
+      "automatic_resume": "Scheduled patches are on. An overdue patch can apply now.",
+      "automatic_pause": "Scheduled patches are off. Current stats stay and manual patches still work."
     }
   },
   "ko": {
@@ -508,7 +515,14 @@
       "list_and": "{A} 및 {B}",
       "list_sep": ", ",
       "passive_stat": "패시브 {Stat}",
-      "passive_alone": "패시브"
+      "passive_alone": "패시브",
+      "notes_on": "아이템 패치 노트 켜짐",
+      "notes_off": "아이템 패치 노트 꺼짐",
+      "notes_hint": "앞으로 받을 아이템 소식만 바뀝니다. 밸런스 패치와 기존 소식은 유지됩니다.",
+      "automatic_on": "자동 아이템 패치 켜짐",
+      "automatic_off": "자동 아이템 패치 꺼짐",
+      "automatic_resume": "자동 패치를 켰습니다. 기한이 지난 패치는 바로 적용될 수 있습니다.",
+      "automatic_pause": "자동 패치를 껐습니다. 현재 수치는 유지되며 수동 패치는 가능합니다."
     }
   },
   "zh-hans": {
@@ -764,7 +778,14 @@
       "list_and": "{A}和{B}",
       "list_sep": "、",
       "passive_stat": "被动{Stat}",
-      "passive_alone": "被动效果"
+      "passive_alone": "被动效果",
+      "notes_on": "装备更新公告 开启",
+      "notes_off": "装备更新公告 关闭",
+      "notes_hint": "仅影响以后的装备公告。平衡调整和已有消息不变。",
+      "automatic_on": "自动装备平衡更新 开启",
+      "automatic_off": "自动装备平衡更新 关闭",
+      "automatic_resume": "已开启自动更新。到期的更新可能立即生效。",
+      "automatic_pause": "已关闭自动更新。保留当前属性，仍可手动更新。"
     }
   },
   "ja": {
@@ -1020,7 +1041,14 @@
       "list_and": "{A}と{B}",
       "list_sep": "、",
       "passive_stat": "パッシブの{Stat}",
-      "passive_alone": "パッシブ"
+      "passive_alone": "パッシブ",
+      "notes_on": "装備パッチノート オン",
+      "notes_off": "装備パッチノート オフ",
+      "notes_hint": "今後の装備ニュースのみ変更します。バランス調整と過去の通知は変わりません。",
+      "automatic_on": "装備の自動パッチ オン",
+      "automatic_off": "装備の自動パッチ オフ",
+      "automatic_resume": "自動パッチが有効です。期日を過ぎたパッチはすぐに適用されることがあります。",
+      "automatic_pause": "自動パッチが無効です。現在の数値は維持され、手動パッチは引き続き使えます。"
     }
   },
   "pt-BR": {
@@ -1276,7 +1304,14 @@
       "list_and": "{A} e {B}",
       "list_sep": ", ",
       "passive_stat": "{Stat} da Passiva",
-      "passive_alone": "Passiva"
+      "passive_alone": "Passiva",
+      "notes_on": "Notas de itens ligadas",
+      "notes_off": "Notas de itens desligadas",
+      "notes_hint": "Só muda as próximas notícias de itens. O balanceamento e as mensagens anteriores continuam iguais.",
+      "automatic_on": "Ajustes automáticos de itens ligados",
+      "automatic_off": "Ajustes automáticos de itens desligados",
+      "automatic_resume": "Ajustes automáticos ativos. Um ajuste atrasado pode entrar em vigor agora.",
+      "automatic_pause": "Ajustes automáticos desativados. Os valores atuais e os ajustes manuais continuam disponíveis."
     }
   },
   "ru": {
@@ -1532,7 +1567,14 @@
       "list_and": "{A} и {B}",
       "list_sep": ", ",
       "passive_stat": "{Stat} пассивного эффекта",
-      "passive_alone": "пассивный эффект"
+      "passive_alone": "пассивный эффект",
+      "notes_on": "Новости предметов вкл.",
+      "notes_off": "Новости предметов выкл.",
+      "notes_hint": "Меняются только будущие новости о предметах. Баланс и старые сообщения сохраняются.",
+      "automatic_on": "Автопатчи предметов вкл.",
+      "automatic_off": "Автопатчи предметов выкл.",
+      "automatic_resume": "Автопатчи включены. Отложенный патч может примениться сразу.",
+      "automatic_pause": "Автопатчи выключены. Текущие параметры сохранены. Ручные патчи доступны."
     }
   },
   "vi": {
@@ -1788,7 +1830,14 @@
       "list_and": "{A} và {B}",
       "list_sep": ", ",
       "passive_stat": "{Stat} nội tại",
-      "passive_alone": "nội tại"
+      "passive_alone": "nội tại",
+      "notes_on": "Tin trang bị Bật",
+      "notes_off": "Tin trang bị Tắt",
+      "notes_hint": "Chỉ ảnh hưởng tin trang bị mới. Cân bằng và tin cũ vẫn giữ nguyên.",
+      "automatic_on": "Tự động cập nhật trang bị Bật",
+      "automatic_off": "Tự động cập nhật trang bị Tắt",
+      "automatic_resume": "Đã bật cập nhật tự động. Bản cập nhật quá hạn có thể áp dụng ngay.",
+      "automatic_pause": "Đã tắt cập nhật tự động. Các chỉ số được giữ nguyên và bạn vẫn có thể cập nhật thủ công."
     }
   },
   "de": {
@@ -2044,7 +2093,14 @@
       "list_and": "{A} und {B}",
       "list_sep": ", ",
       "passive_stat": "{Stat} des Passivs",
-      "passive_alone": "Passiv"
+      "passive_alone": "Passiv",
+      "notes_on": "Item-Patchnotes an",
+      "notes_off": "Item-Patchnotes aus",
+      "notes_hint": "Betrifft nur neue Item-Nachrichten. Balance-Patches und bisherige Nachrichten bleiben erhalten.",
+      "automatic_on": "Automatische Item-Patches an",
+      "automatic_off": "Automatische Item-Patches aus",
+      "automatic_resume": "Automatische Patches sind an. Ein fälliger Patch kann sofort wirksam werden.",
+      "automatic_pause": "Automatische Patches sind aus. Werte bleiben erhalten. Manuelle Patches sind weiter möglich."
     }
   },
   "tr": {
@@ -2300,7 +2356,14 @@
       "list_and": "{A} ve {B}",
       "list_sep": ", ",
       "passive_stat": "pasif {Stat}",
-      "passive_alone": "pasif"
+      "passive_alone": "pasif",
+      "notes_on": "Eşya yama notları açık",
+      "notes_off": "Eşya yama notları kapalı",
+      "notes_hint": "Yalnızca yeni eşya haberlerini etkiler. Denge güncellemeleri ve eski mesajlar değişmez.",
+      "automatic_on": "Otomatik eşya yamaları açık",
+      "automatic_off": "Otomatik eşya yamaları kapalı",
+      "automatic_resume": "Otomatik yamalar açık. Geciken bir yama hemen uygulanabilir.",
+      "automatic_pause": "Otomatik yamalar kapalı. Değerler korunur ve elle yama yapabilirsiniz."
     }
   },
   "nl": {
@@ -2556,7 +2619,14 @@
       "list_and": "{A} en {B}",
       "list_sep": ", ",
       "passive_stat": "passieve {Stat}",
-      "passive_alone": "passief"
+      "passive_alone": "passief",
+      "notes_on": "Itemnieuws aan",
+      "notes_off": "Itemnieuws uit",
+      "notes_hint": "Alleen nieuwe itemberichten veranderen. Balansupdates en eerdere berichten blijven behouden.",
+      "automatic_on": "Automatische itempatches aan",
+      "automatic_off": "Automatische itempatches uit",
+      "automatic_resume": "Automatische patches staan aan. Een achterstallige patch kan meteen ingaan.",
+      "automatic_pause": "Automatische patches staan uit. De waarden blijven gelijk. Handmatig patchen kan nog steeds."
     }
   },
   "es-ES": {
@@ -2812,7 +2882,14 @@
       "list_and": "{A} y {B}",
       "list_sep": ", ",
       "passive_stat": "{Stat} de la pasiva",
-      "passive_alone": "pasiva"
+      "passive_alone": "pasiva",
+      "notes_on": "Notas de objetos sí",
+      "notes_off": "Notas de objetos no",
+      "notes_hint": "Solo afecta a las noticias nuevas de objetos. Se mantienen los ajustes de equilibrio y los mensajes anteriores.",
+      "automatic_on": "Parches automáticos de objetos sí",
+      "automatic_off": "Parches automáticos de objetos no",
+      "automatic_resume": "Parches automáticos activados. Un parche pendiente puede aplicarse ahora.",
+      "automatic_pause": "Parches automáticos desactivados. Los valores se conservan y puedes aplicar parches manuales."
     }
   },
   "fr": {
@@ -3068,7 +3145,14 @@
       "list_and": "{A} et {B}",
       "list_sep": ", ",
       "passive_stat": "{Stat} du passif",
-      "passive_alone": "passif"
+      "passive_alone": "passif",
+      "notes_on": "Notes des objets oui",
+      "notes_off": "Notes des objets non",
+      "notes_hint": "Seules les nouvelles annonces changent. Les ajustements et les anciens messages sont conservés.",
+      "automatic_on": "Patchs auto des objets activés",
+      "automatic_off": "Patchs auto des objets désactivés",
+      "automatic_resume": "Patchs automatiques activés. Un patch en retard peut s’appliquer immédiatement.",
+      "automatic_pause": "Patchs automatiques désactivés. Les valeurs sont conservées et les patchs manuels restent disponibles."
     }
   },
   "it": {
@@ -3324,7 +3408,14 @@
       "list_and": "{A} e {B}",
       "list_sep": ", ",
       "passive_stat": "{Stat} della passiva",
-      "passive_alone": "passiva"
+      "passive_alone": "passiva",
+      "notes_on": "Note oggetti sì",
+      "notes_off": "Note oggetti no",
+      "notes_hint": "Cambia solo le prossime notizie sugli oggetti. Bilanciamento e messaggi precedenti restano invariati.",
+      "automatic_on": "Patch automatiche oggetti attive",
+      "automatic_off": "Patch automatiche oggetti disattive",
+      "automatic_resume": "Patch automatiche attive. Una patch in ritardo può essere applicata subito.",
+      "automatic_pause": "Patch automatiche disattivate. I valori restano invariati e le patch manuali sono disponibili."
     }
   },
   "zh-hant": {
@@ -3580,7 +3671,14 @@
       "list_and": "{A}和{B}",
       "list_sep": "、",
       "passive_stat": "被動{Stat}",
-      "passive_alone": "被動效果"
+      "passive_alone": "被動效果",
+      "notes_on": "裝備更新公告 開啟",
+      "notes_off": "裝備更新公告 關閉",
+      "notes_hint": "只影響之後的裝備公告。平衡調整及已有訊息不變。",
+      "automatic_on": "自動裝備平衡更新 開啟",
+      "automatic_off": "自動裝備平衡更新 關閉",
+      "automatic_resume": "已開啟自動更新。到期的更新可能立即生效。",
+      "automatic_pause": "已關閉自動更新。保留目前屬性，仍可手動更新。"
     }
   },
   "pl": {
@@ -3836,7 +3934,14 @@
       "list_and": "{A} i {B}",
       "list_sep": ", ",
       "passive_stat": "{Stat} umiejętności biernej",
-      "passive_alone": "umiejętność bierna"
+      "passive_alone": "umiejętność bierna",
+      "notes_on": "Zmiany przedmiotów wł.",
+      "notes_off": "Zmiany przedmiotów wył.",
+      "notes_hint": "Dotyczy tylko nowych wiadomości o przedmiotach. Balans i poprzednie wiadomości pozostają bez zmian.",
+      "automatic_on": "Automatyczne zmiany przedmiotów wł.",
+      "automatic_off": "Automatyczne zmiany przedmiotów wył.",
+      "automatic_resume": "Włączono automatyczne zmiany. Zaległa aktualizacja może wejść w życie od razu.",
+      "automatic_pause": "Wyłączono automatyczne zmiany. Statystyki zostają bez zmian. Nadal można wprowadzać zmiany ręcznie."
     }
   },
   "th": {
@@ -4092,7 +4197,14 @@
       "list_and": "{A} และ {B}",
       "list_sep": ", ",
       "passive_stat": "{Stat}ของพาสซีฟ",
-      "passive_alone": "พาสซีฟ"
+      "passive_alone": "พาสซีฟ",
+      "notes_on": "ข่าวไอเทม เปิด",
+      "notes_off": "ข่าวไอเทม ปิด",
+      "notes_hint": "มีผลเฉพาะข่าวไอเทมใหม่ การปรับสมดุลและข้อความเดิมยังคงอยู่",
+      "automatic_on": "เปิดแพตช์ไอเทมอัตโนมัติ",
+      "automatic_off": "ปิดแพตช์ไอเทมอัตโนมัติ",
+      "automatic_resume": "เปิดแพตช์อัตโนมัติแล้ว แพตช์ที่เลยกำหนดอาจมีผลทันที",
+      "automatic_pause": "ปิดแพตช์อัตโนมัติแล้ว ค่าสถานะเดิมจะยังคงอยู่และยังปรับเองได้"
     }
   },
   "haw": {
@@ -4348,7 +4460,14 @@
       "list_and": "{A} a me {B}",
       "list_sep": ", ",
       "passive_stat": "{Stat} o ka passive",
-      "passive_alone": "passive"
+      "passive_alone": "passive",
+      "notes_on": "Item Patch Notes On",
+      "notes_off": "Item Patch Notes Off",
+      "notes_hint": "Only future item news changes. Balance updates and existing messages stay the same.",
+      "automatic_on": "Automatic Item Patches On",
+      "automatic_off": "Automatic Item Patches Off",
+      "automatic_resume": "Scheduled patches are on. An overdue patch can apply now.",
+      "automatic_pause": "Scheduled patches are off. Current stats stay and manual patches still work."
     }
   }
 }

@@ -21,7 +21,7 @@ fn source() -> String {
     use std::fmt::Write;
     let mut out = format!("{NODE}:empty {{ width:1160px; height:150px;");
     for (i, (name,title,widths)) in [
-        ("buy","Item Purchases",&[424,424][..]),
+        ("buy","Shop and equipment",&[150,155,175,175,167][..]),
         ("swap","Late-game swaps",&[282,282,282]),
         ("boots","Replace boots",&[210,210,210,210]),
         ("stats","Item balance",&[179,179,120,119,112,123]),
@@ -31,13 +31,21 @@ fn source() -> String {
             @"asset/base/style/main#label"; y:{y}px; width:245px; height:31px;
             align_y:Center; size:16; text:"{title}"; ignore_event:true; }}"#);
         let mut x = 255;
-        if name != "stats" {
-            let _ = write!(out, r#"#track{i}:color {{
-                x:253px; y:{y}px; width:856px; height:31px;
+        // The first two shop choices exclude each other. The three feature
+        // switches next to them are independent. Keep the original node IDs.
+        let tracks: &[(usize,usize)] = match name {
+            "buy" => &[(253,313), (580,529)],
+            "stats" => &[(253,490)],
+            _ => &[(253,856)],
+        };
+        for (k, (left, width)) in tracks.iter().enumerate() {
+            let _ = write!(out, r#"#track{i}_{k}:color {{
+                x:{left}px; y:{y}px; width:{width}px; height:31px;
                 rounding:Uniform {{ rounding:7; }} color:#4a4c56ff;
                 stroke:1; back_color:#00000000; ignore_event:true; }}"#);
         }
         for (j,w) in widths.iter().enumerate() {
+            if name == "buy" && j == 2 { x += 14; }
             let _ = write!(out, r#"#{}{}:color_selectable {{
                 @"asset/base/style/main#strategy_option";
                 x:{x}px; y:{}px; width:{w}px; height:27px; }}"#,name,j,y+2);
@@ -46,8 +54,8 @@ fn source() -> String {
     }
     out.push_str(r#"#summary:label {
         @"asset/base/style/main#label";
-        x:255px; y:133px; width:852px; height:17px; align_y:Center;
-        size:13; color:#aabbd1ff; ignore_event:true;
+        x:255px; y:135px; width:852px; height:16px; align_y:Center;
+        size:14; color:#bcc9d9ff; ignore_event:true;
     }}"#);
     out
 }
@@ -65,6 +73,14 @@ fn event(ctx: &mut StableClient<'_>) {
     let index = |prefix: &str| (0..6).find(|i| id.ends_with(&format!("{prefix}{i}")));
     if let Some(&mode) = index("buy").and_then(|i| MODES.get(i)) {
         shop_mode::request(mode);
+    } else if let Some(i) = index("buy") {
+        match i {
+            2 => rules.modern_boots = !rules.modern_boots,
+            3 => rules.modern_roam = !rules.modern_roam,
+            4 => rules.potions = !rules.potions,
+            _ => return,
+        }
+        loadout::request(rules);
     } else if let Some(&policy) = index("swap").and_then(|i| SWAPS.get(i)) {
         if supported { shop_mode::request_swaps(policy); }
     } else if let Some(&(choice,_)) = index("boots").and_then(|i| BOOTS.get(i)) {
@@ -89,7 +105,7 @@ pub(super) fn sync(ctx: &mut StableClient<'_>, parent: &str, visible: bool) {
     let fresh = !ctx.ui_exists(&row);
     if fresh {
         if !visible || !ctx.ui_spawn_source(parent, &source()) { return; }
-        for (name, count) in [("buy",2),("swap",3),("boots",4),("stats",6)] {
+        for (name, count) in [("buy",5),("swap",3),("boots",4),("stats",6)] {
             for i in 0..count {
                 ctx.ui_register_path_events(&format!("{row}.{name}{i}"), event);
             }
@@ -111,6 +127,9 @@ pub(super) fn sync(ctx: &mut StableClient<'_>, parent: &str, visible: bool) {
         ctx.ui_set_properties(&format!("{row}.{node}{i}"), &format!(r#"{style} text:"{title}";"#));
     };
     for (i, m) in MODES.into_iter().enumerate() { paint("buy",i,m.label(),mode==m,false); }
+    for (i,(label,on)) in [("Modern boots",choice.modern_boots),("Modern roam",choice.modern_roam),("Potions",choice.potions)].into_iter().enumerate() {
+        paint("buy", i+2, &format!("{label} {}", if on {"On"} else {"Off"}), on, multiplayer);
+    }
     for (i, p) in SWAPS.into_iter().enumerate() { paint("swap",i,p.label(),policy==p,!supported); }
     for (i, (b,label)) in BOOTS.into_iter().enumerate() {
         paint("boots",i,label,choice.frozen(policy).boots==b,policy==Swaps::Off);
@@ -129,9 +148,9 @@ pub(super) fn sync(ctx: &mut StableClient<'_>, parent: &str, visible: bool) {
     } else if locked {
         "Open a career between matches to change these rules."
     } else if choice.stats.balance == Balance::Custom {
-        "Click a percentage to cycle 50–200%. Power affects attack and magic. HP includes regen. Def scales both defenses."
+        "Click to cycle 50–200%. Power scales attack and magic. HP includes regen. Def covers armor and MR."
     } else if choice.stats.balance == Balance::Original {
-        "Imported MLBB stats where supported. Mana and flat movement keep TFM2 adaptations. Prices stay the same."
+        "MLBB base stats. Mythicals gain 15% on supported combat stats and 5 haste. Prices stay the same."
     } else if !supported {
         "Equipment swaps are unavailable for this game build."
     } else if policy == Swaps::Off {

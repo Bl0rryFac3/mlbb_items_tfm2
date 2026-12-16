@@ -182,6 +182,8 @@ fn make_mythical_disaster_truncheon(config: &crate::config::ItemConfig) -> MlbbI
 fn make_iron_mask(config: &crate::config::ItemConfig) -> MlbbItem { make("iron_mask", false, Some(config)) }
 fn make_courage_bulwark(config: &crate::config::ItemConfig) -> MlbbItem { make("courage_bulwark", false, Some(config)) }
 fn make_evil_hunter(config: &crate::config::ItemConfig) -> MlbbItem { make("evil_hunter", false, Some(config)) }
+fn make_necklace_of_durance(config: &crate::config::ItemConfig) -> MlbbItem { make("necklace_of_durance", false, Some(config)) }
+fn make_mythical_necklace_of_durance(config: &crate::config::ItemConfig) -> MlbbItem { make("necklace_of_durance", true, Some(config)) }
 pub fn register(reg: &mut StableMod, configs: &std::collections::HashMap<String, crate::config::ItemConfig>) {
 let mut sustain = std::collections::HashMap::new();
 { let key = "berserkers_fury"; let item = make("berserkers_fury", false, configs.get(key));
@@ -830,13 +832,13 @@ crate::patches::note_mod_item(key, &item, make_mythical_thunder_belt, |item| ite
 if rules::sustain_kind(key).is_some() { sustain.insert(key.to_owned(), item.stats.vamp.max(0) as usize); }
 crate::item_stats::note_registered(key, item.tier()); crate::smart_builds::note_mod_item(key, &item);
 crate::route_choice::note_mod_item(key, &item); crate::match_builds::note_mod_item(key, &item);
-crate::strategy_ui::note_final_item(key);
+if is_final_key(key) { crate::strategy_ui::note_final_item(key); }
 crate::patches::note_mod_item(key, &item, make_twilight_armor, |item| item.stats); reg.add_item(crate::perf::timed(key, item, make_twilight_armor)); }
 { let key = "mythical_twilight_armor"; let item = make("twilight_armor", true, configs.get(key));
 if rules::sustain_kind(key).is_some() { sustain.insert(key.to_owned(), item.stats.vamp.max(0) as usize); }
 crate::item_stats::note_registered(key, item.tier()); crate::smart_builds::note_mod_item(key, &item);
 crate::route_choice::note_mod_item(key, &item); crate::match_builds::note_mod_item(key, &item);
-crate::strategy_ui::note_final_item(key);
+if is_final_key(key) { crate::strategy_ui::note_final_item(key); }
 crate::patches::note_mod_item(key, &item, make_mythical_twilight_armor, |item| item.stats); reg.add_item(crate::perf::timed(key, item, make_mythical_twilight_armor)); }
 { let key = "valkyries_shield"; let item = make("valkyries_shield", false, configs.get(key));
 if rules::sustain_kind(key).is_some() { sustain.insert(key.to_owned(), item.stats.vamp.max(0) as usize); }
@@ -1282,5 +1284,17 @@ crate::item_stats::note_registered(key, item.tier()); crate::smart_builds::note_
 crate::route_choice::note_mod_item(key, &item); crate::match_builds::note_mod_item(key, &item);
 if is_final_key(key) { crate::strategy_ui::note_final_item(key); }
 crate::patches::note_mod_item(key, &item, make_evil_hunter, |item| item.stats); reg.add_item(crate::perf::timed(key, item, make_evil_hunter)); }
+{ let key = "necklace_of_durance"; let item = make("necklace_of_durance", false, configs.get(key));
+if rules::sustain_kind(key).is_some() { sustain.insert(key.to_owned(), item.stats.vamp.max(0) as usize); }
+crate::item_stats::note_registered(key, item.tier()); crate::smart_builds::note_mod_item(key, &item);
+crate::route_choice::note_mod_item(key, &item); crate::match_builds::note_mod_item(key, &item);
+if is_final_key(key) { crate::strategy_ui::note_final_item(key); }
+crate::patches::note_mod_item(key, &item, make_necklace_of_durance, |item| item.stats); reg.add_item(crate::perf::timed(key, item, make_necklace_of_durance)); }
+{ let key = "mythical_necklace_of_durance"; let item = make("necklace_of_durance", true, configs.get(key));
+if rules::sustain_kind(key).is_some() { sustain.insert(key.to_owned(), item.stats.vamp.max(0) as usize); }
+crate::item_stats::note_registered(key, item.tier()); crate::smart_builds::note_mod_item(key, &item);
+crate::route_choice::note_mod_item(key, &item); crate::match_builds::note_mod_item(key, &item);
+if is_final_key(key) { crate::strategy_ui::note_final_item(key); }
+crate::patches::note_mod_item(key, &item, make_mythical_necklace_of_durance, |item| item.stats); reg.add_item(crate::perf::timed(key, item, make_mythical_necklace_of_durance)); }
 rules::register_sustain(sustain);
 }

@@ -1211,7 +1211,8 @@
       "vitality_crystal"
     ],
     "next": [
-      "clock_of_destiny"
+      "clock_of_destiny",
+      "necklace_of_durance"
     ],
     "mythical": false,
     "boots": false,
@@ -1357,7 +1358,8 @@
       "lightning_truncheon",
       "starlium_scythe",
       "tome_of_evil",
-      "wishing_lantern"
+      "wishing_lantern",
+      "necklace_of_durance"
     ],
     "mythical": false,
     "boots": false,
@@ -1407,7 +1409,8 @@
       "ice_queen_wand",
       "magic_wand",
       "mystic_container",
-      "soul_scroll"
+      "soul_scroll",
+      "necklace_of_durance"
     ],
     "mythical": false,
     "boots": false,
@@ -3238,6 +3241,32 @@
     "mythical": false,
     "boots": false,
     "category": "Marksman",
+    "legacy": false,
+    "restored_legacy": true,
+    "custom_adaptation": false
+  },
+  {
+    "key": "necklace_of_durance",
+    "name": "Necklace of Durance",
+    "tier": 3,
+    "price": 645,
+    "stats": {
+      "magic_power": 33,
+      "hp": 150,
+      "skill_cooldown_mult": 5,
+      "ult_cooldown_mult": 5
+    },
+    "previous": [
+      "elegant_gem",
+      "book_of_sages",
+      "mystery_codex"
+    ],
+    "next": [
+      "mythical_necklace_of_durance"
+    ],
+    "mythical": true,
+    "boots": false,
+    "category": "Mage",
     "legacy": false,
     "restored_legacy": true,
     "custom_adaptation": false

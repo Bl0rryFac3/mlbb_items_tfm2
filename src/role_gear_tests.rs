@@ -16,6 +16,8 @@ struct State {
     heals: Vec<(usize, usize)>,
     damage: Vec<(usize, usize, u32)>,
     invisible: Vec<usize>,
+    view_origin: u32,
+    impacts: Vec<(String, usize, u32, u64, u64, usize)>,
 }
 unsafe fn st<'a>(p: *const c_void) -> &'a mut State {
     &mut *(p as *mut State)
@@ -220,6 +222,8 @@ impl Host {
                 heals: vec![],
                 damage: vec![],
                 invisible: vec![],
+                view_origin: SimOriginKindV1::ClientMatchView.code(),
+                impacts: vec![],
             }),
             v,
         };
@@ -854,7 +858,7 @@ fn ui_status(roam: Roam, earned: usize) -> RoamStatus {
         boot_slots: vec![],
         alive: true,
         earned,
-        unlock: 192,
+        unlock: 192, modern: false, force: 0,
         full_power: 480,
         ready_at: 0,
         concealed_until: 0,
@@ -1268,6 +1272,25 @@ fn role_gear_final_order_overrides_ai_boots_position_for_both_roles(){
 }
 
 fn retribution_fixture(h: &mut Host, blessing: Retribution, credits: usize) {
+    unsafe extern "C" fn origin(p: *const c_void, out: *mut SimOriginV1) -> bool {
+        *out = SimOriginV1 { kind: st(p).view_origin, ..Default::default() };
+        true
+    }
+    unsafe extern "C" fn pos(_: *const c_void, id: EntityHandleV1, x: *mut u64, y: *mut u64) -> bool {
+        *x = 900 + id.id().unwrap() as u64;
+        *y = 480;
+        true
+    }
+    unsafe extern "C" fn impact(p: *mut c_void, name: *const u8, len: usize, caster: usize,
+        input: *const InputTargetV1, _: u64, _: u64, _: u64) -> bool {
+        let name = String::from_utf8_lossy(std::slice::from_raw_parts(name, len)).into_owned();
+        let state = st(p);
+        state.impacts.push((name, caster, (*input).kind, (*input).x, (*input).y, state.damage.len()));
+        true
+    }
+    h.v.sim_origin = Some(origin);
+    h.v.entity_pos = Some(pos);
+    h.v.play_view_effect = Some(impact);
     h.v.entity_kind = Some(retribution_kind);
     h.v.entity_is_targetable = Some(alive);
     h.v.entity_stat = Some(retribution_stats);
@@ -1281,6 +1304,40 @@ fn retribution_fixture(h: &mut Host, blessing: Retribution, credits: usize) {
             blessing, credits, ..Default::default()
         };
     });
+}
+
+#[test]
+fn retribution_strikes_once_at_the_original_position_even_on_a_lethal_hit() {
+    for (blessing, tag) in [(Retribution::Ice, "ice"), (Retribution::Flame, "flame"), (Retribution::Bloody, "bloody")] {
+        let mut h = Host::new();
+        h.s.hp[3] = 45;
+        retribution_fixture(&mut h, blessing, 0);
+        landing(h.s.game, 3, Some(55), 1, 45, 0);
+        landing(h.s.game, 3, Some(55), 1, 45, 0);
+        h.run(super::tick);
+        assert_eq!(h.s.hp[3], 0);
+        assert_eq!(h.s.impacts, [(format!("mlbb_retribution_{tag}"), 0, InputTargetV1::pos(0, 0).kind, 903, 480, 0)]);
+    }
+}
+
+#[test]
+fn retribution_visuals_are_optional_and_only_on_live_views() {
+    for (origin, available, count) in [
+        (SimOriginKindV1::ServerPresim, true, 0),
+        (SimOriginKindV1::Tool, true, 0),
+        (SimOriginKindV1::ClientSpectate, true, 1),
+        (SimOriginKindV1::ClientMatchView, false, 0),
+    ] {
+        let mut h = Host::new();
+        h.s.hp[3] = 45;
+        retribution_fixture(&mut h, Retribution::Ice, 0);
+        h.s.view_origin = origin.code();
+        if !available { h.v.play_view_effect = None; }
+        landing(h.s.game, 3, Some(55), 1, 45, 0);
+        h.run(super::tick);
+        assert_eq!(h.s.impacts.len(), count);
+        assert_eq!(h.s.damage, [(3, 53, DamageTypeV1::Fixed.code())]);
+    }
 }
 
 #[test]
@@ -1332,6 +1389,8 @@ fn retribution_secures_typed_objectives_before_an_equally_close_camp() {
         landing(h.s.game, 2, Some(55), 1, 40, 0);
         h.run(super::tick);
         assert_eq!(h.s.damage, [(2, 53, DamageTypeV1::Fixed.code())]);
+        assert_eq!(h.s.impacts.len(), 1);
+        assert_eq!(h.s.impacts[0].3, 902);
         assert_eq!(h.s.hp[2], 0);
         assert_eq!(h.s.hp[3], 40);
         GAMES.with(|games| assert_eq!(games.borrow()[&h.s.game].carriers[&0].retribution.credits, 1));
@@ -1348,6 +1407,7 @@ fn retribution_hero_casts_apply_only_after_unlock() {
         landing(h.s.game, 2, Some(55), 1, 750, 0);
         h.run(super::tick);
         assert!(h.s.damage.is_empty());
+        assert!(h.s.impacts.is_empty());
         h.s.tick = 1;
         h.s.assists[0] = 1;
         GAMES.with(|games| {
@@ -1367,6 +1427,8 @@ fn retribution_hero_casts_apply_only_after_unlock() {
             }
             _ => unreachable!(),
         }
+        assert_eq!(h.s.impacts.len(), 1);
+        assert_eq!(h.s.impacts[0].3, 902);
     }
 }
 
@@ -1383,6 +1445,7 @@ fn retribution_leaves_cooldown_ready_when_the_camp_is_shielded_or_out_of_range()
     landing(h.s.game, 3, Some(55), 1, 45, 20);
     h.run(super::tick);
     assert!(h.s.damage.is_empty());
+    assert!(h.s.impacts.is_empty());
 
     h.v.entity_shield = None;
     h.v.distance_sq = Some(far);
@@ -1391,6 +1454,7 @@ fn retribution_leaves_cooldown_ready_when_the_camp_is_shielded_or_out_of_range()
     landing(h.s.game, 3, Some(55), 1, 45, 0);
     h.run(super::tick);
     assert!(h.s.damage.is_empty());
+    assert!(h.s.impacts.is_empty());
 
     h.v.distance_sq = Some(near);
     h.s.tick += 1;
@@ -1398,4 +1462,92 @@ fn retribution_leaves_cooldown_ready_when_the_camp_is_shielded_or_out_of_range()
     landing(h.s.game, 3, Some(55), 1, 45, 0);
     h.run(super::tick);
     assert_eq!(h.s.damage, [(3, 53, DamageTypeV1::Fixed.code())]);
+}
+
+#[test]
+fn potion_payment_slot_integrity_death_expiry_and_rejected_grant() {
+    unsafe extern "C" fn n(p:*const c_void,h:EntityHandleV1)->usize {
+        st(p).buffs.iter().filter(|(i,_)|Some(*i)==h.id()).count()
+    }
+    unsafe extern "C" fn at(p:*const c_void,h:EntityHandleV1,index:usize,out:*mut BuffV1)->bool {
+        let Some((_,v))=st(p).buffs.iter().filter(|(i,_)|Some(*i)==h.id()).nth(index) else {return false};
+        *out=*v;
+        true
+    }
+    for reject in [false,true] {
+        let mut h=Host::new();
+        h.v.player_is_alive=Some(player_valid);
+        h.v.entity_is_targetable=Some(is_champ);
+        h.v.entity_buff_count=Some(n);
+        h.v.entity_buff_at=Some(at);
+        if reject {h.v.add_buff=None;}
+        let mut w=crate::potions::Wallet::default();
+        h.s.gold[0]=1000;
+        h.s.inventory[0]=["swift_boots","genius_wand","holy_crystal","oracle","windtalker","immortality"].map(str::to_owned).to_vec();
+        let keys=h.s.inventory[0].clone();
+        assert!(crate::swaps::complete(&keys));
+        for now in [60,120,180,181] {
+            h.s.tick=now;
+            w.visit(now,false,10);
+            h.run(|sim|w.tick(sim,852195,0,0,false));
+        }
+        assert_eq!(h.s.inventory[0],keys);
+        assert_eq!(h.s.gold[0],if reject{1000}else{520});
+        assert_eq!(w.bought.len(),if reject{0}else{1});
+        if reject {continue}
+        assert_eq!(crate::potions::shown(852195,0,180).unwrap().1,120);
+        h.s.buffs.clear();
+        h.s.hp[0]=0;
+        h.s.spawned=false;
+        h.s.tick=240;
+        h.run(|sim|w.tick(sim,852195,0,0,false));
+        assert!(h.s.buffs.is_empty());
+        h.s.spawned=true;
+        h.s.champion_entities[0]=2;
+        h.s.tick=247;
+        h.run(|sim|w.check_owner(sim));
+        h.s.tick=248;
+        h.run(|sim|w.check_owner(sim));
+        assert_eq!(h.s.buffs.len(),1);
+        assert_eq!(h.s.buffs[0].0,2);
+        assert_eq!(h.s.buffs[0].1.duration_tick,7133);
+        h.s.tick=360;
+        h.run(|sim|w.tick(sim,852195,0,0,false));
+        assert_eq!(h.s.buffs.len(),1);
+        h.s.buffs.clear();
+        h.s.champion_entities[0]=1;
+        h.s.tick=420;
+        h.run(|sim|w.tick(sim,852195,0,0,false));
+        assert_eq!(h.s.buffs[0].0,1);
+        assert_eq!(h.s.buffs[0].1.duration_tick,6960);
+        assert_eq!(crate::potions::shown(852195,0,7379).unwrap().1,1);
+        h.s.tick=7380;
+        h.run(|sim|w.tick(sim,852195,0,0,false));
+        assert!(crate::potions::shown(852195,0,7380).is_none());
+        assert_eq!(h.s.gold[0],520);
+        assert_eq!(w.bought.len(),1);
+        assert_eq!(h.s.inventory[0],keys);
+    }
+}
+
+#[test]
+fn sdk_attacks_trigger_modern_retribution_on_basic_boots_once() {
+    let mut h=Host::new();
+    h.s.seed=13990;
+    h.s.inventory[0]=vec!["boots".into()];
+    h.s.hp[2]=750;
+    h.run(|sim|start(sim));
+    retribution_fixture(&mut h,Retribution::Ice,4);
+    let rules=crate::loadout::Rules{modern_boots:true,..Default::default()};
+    crate::shop_mode::with_test_rules(h.s.seed,rules,|| {
+        h.s.tick=1;
+        h.run(|sim|{sdk_hit(sim,0,2,20,false);super::tick(sim);});
+        assert!(h.s.damage.is_empty());
+        h.s.tick=2;
+        h.s.assists[0]=1;
+        h.run(|sim|{sdk_hit(sim,0,2,20,false);super::tick(sim);});
+        h.s.tick=3;
+        h.run(|sim|{sdk_hit(sim,0,2,20,false);super::tick(sim);});
+        assert_eq!(h.s.damage,[(2,15,DamageTypeV1::Fixed.code())]);
+    });
 }

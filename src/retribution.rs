@@ -4,6 +4,7 @@ use mod_api_stable::{AttackTypeV1, BuffV1, DamageTypeV1, EntityKindV1, StableSim
 use crate::role_gear::Retribution;
 
 pub(crate) const UNLOCK: usize = 5;
+pub(crate) const MASTERY: usize = 15;
 const CAST_RANGE: u64 = 32 * crate::DISTANCE_UNITS_PER_RANGE as u64;
 const COOLDOWN: f64 = 35.0;
 const DURATION: f64 = 3.0;
@@ -25,6 +26,7 @@ pub(crate) fn trace(message: impl FnOnce() -> String) {
 
 #[derive(Clone, Copy, Default)]
 pub(crate) struct State {
+    pub modern: bool,
     pub blessing: Retribution,
     pub equipped: bool,
     pub completed: bool,
@@ -35,6 +37,7 @@ pub(crate) struct State {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Status {
+    modern: bool,
     blessing: Retribution,
     equipped: bool,
     completed: bool,
@@ -45,6 +48,7 @@ pub(crate) struct Status {
 impl From<State> for Status {
     fn from(state: State) -> Self {
         Self {
+            modern: state.modern,
             blessing: state.blessing,
             equipped: state.equipped,
             completed: state.completed,
@@ -74,11 +78,18 @@ Waiting for role".into(), "#aeb4c3ff");
         } else if now < self.ready {
             let seconds = ((self.ready - now) as f64 / crate::TICKS_PER_SECOND).ceil() as usize;
             (format!("Cooldown {seconds}s"), "#84b9ffff")
-        } else if self.credits >= UNLOCK && self.completed {
+        } else if self.credits >= UNLOCK && (self.completed || self.modern) {
             ("Ready · Hero or camp".into(), "#92dc7bff")
         } else {
             ("Ready · Neutral only".into(), "#d6be7aff")
         };
+        if self.modern {
+            let progress = if self.credits < UNLOCK { format!("{}/5",self.credits) }
+                else if self.credits < MASTERY { format!("{}/15",self.credits) }
+                else { "15/15".into() };
+            let extra = if self.credits >= MASTERY && self.equipped { " · +5 ATK, +5 AP, +50 HP" } else { "" };
+            return (format!("{name} · {progress}\n{state}{extra}"),colour);
+        }
         (format!("{name} · {}/{}
 {state}", self.credits, UNLOCK), colour)
     }
@@ -93,7 +104,7 @@ impl State {
 
     pub(crate) fn credit(&mut self, n: usize) {
         if self.equipped && !matches!(self.blessing, Retribution::None | Retribution::Auto) {
-            self.credits = self.credits.saturating_add(n).min(UNLOCK);
+            self.credits = self.credits.saturating_add(n).min(if self.modern { MASTERY } else { UNLOCK });
         }
     }
 
@@ -148,7 +159,7 @@ pub(crate) fn candidate(sim: &StableSim<'_>, state: State, caster: usize, target
         (if objective(kind) { Priority::Objective } else { Priority::Camp }, damage)
     } else if kind == EntityKindV1::Champion
         && enemy.team() != attacker.team()
-        && state.completed
+        && (state.completed || state.modern)
         && state.credits >= UNLOCK
         && hero_opportunity(&attacker, hp, max_hp, state.blessing)
     {
@@ -178,26 +189,51 @@ pub(crate) fn cooldown(now: usize) -> usize {
     now.saturating_add(crate::ticks(COOLDOWN))
 }
 
+// Capture the impact point while the target still exists. The animation
+// outlives a lethal hit and never follows a replacement entity.
+fn show_impact(sim: &mut StableSim<'_>, caster: usize, target: usize, blessing: Retribution) {
+    use mod_api_stable::{InputTargetV1, SimOriginKindV1};
+    let Some(origin) = sim.sim_origin() else { return };
+    if !matches!(SimOriginKindV1::from_code(origin.kind),
+        Some(SimOriginKindV1::ClientMatchView | SimOriginKindV1::ClientSpectate)) {
+        return;
+    }
+    let name = match blessing {
+        Retribution::Ice => "mlbb_retribution_ice",
+        Retribution::Flame => "mlbb_retribution_flame",
+        Retribution::Bloody => "mlbb_retribution_bloody",
+        Retribution::Auto | Retribution::None => return,
+    };
+    let Some((x, y)) = sim.get_entity(target).map(|e| e.pos()) else { return };
+    let accepted = sim.play_view_effect(name, caster, &InputTargetV1::pos(x, y), 0, 0, 0);
+    trace(|| format!("impact seed={} tick={} origin={} name={name} caster={caster} target={target} x={x} y={y} accepted={accepted}",
+        sim.seed(), sim.tick(), origin.kind));
+}
+
 pub(crate) fn cast(sim: &mut StableSim<'_>, selected: Cast, blessing: Retribution) -> Option<Drain> {
     let Cast { caster, target, priority, damage } = selected;
+    show_impact(sim, caster, target, blessing);
     sim.deal_damage_typed(caster, target, damage, DamageTypeV1::Fixed, AttackTypeV1::Item);
     if priority != Priority::Hero || !sim.get_entity(target).is_some_and(|e| e.is_alive()) {
         return None;
     }
     let duration = crate::ticks(DURATION);
+    let modern = crate::shop_mode::rules(crate::role_gear::simulation_seed(sim)).modern_boots;
+    let level = sim.get_entity(caster)?.level().min(15) as i32;
     match blessing {
         Retribution::Ice => {
             let mut effect = BuffV1::timed("mlbb_retribution_ice_down", duration);
-            effect.move_speed_mult = -18;
+            let speed = if modern { 13 + level / 2 } else { 18 };
+            effect.move_speed_mult = -speed;
             crate::refresh_buff(sim, target, "mlbb_retribution_ice_down", &effect);
             let mut effect = BuffV1::timed("mlbb_retribution_ice_up", duration);
-            effect.move_speed_mult = 18;
+            effect.move_speed_mult = speed;
             crate::refresh_buff(sim, caster, "mlbb_retribution_ice_up", &effect);
         }
         Retribution::Flame => {
             let stat = sim.get_entity(target)?.stat();
-            let attack = (stat.attack / 8).min(14) as i32;
-            let power = (stat.magic_power / 8).min(18) as i32;
+            let attack = if modern { (8+level).min(stat.attack as i32) } else { (stat.attack / 8).min(14) as i32 };
+            let power = if modern { (8+level).min(stat.magic_power as i32) } else { (stat.magic_power / 8).min(18) as i32 };
             let mut down = BuffV1::timed("mlbb_retribution_flame_down", duration);
             down.attack = -attack;
             down.magic_power = -power;
@@ -212,7 +248,7 @@ pub(crate) fn cast(sim: &mut StableSim<'_>, selected: Cast, blessing: Retributio
             return Some(Drain {
                 target,
                 next: sim.tick().saturating_add(crate::ticks(1.0)),
-                amount: 6 + max_hp / 100,
+                amount: if modern { 10 + crate::mlbb::MlbbItem::bonus_equipment_hp(sim,caster) / 50 } else { 6 + max_hp / 100 },
                 left: 3,
             });
         }
@@ -284,5 +320,21 @@ mod tests {
         assert!(!neutral(None));
         assert_eq!(secure_damage(7, 300, EntityKindV1::Jungle), 72);
         assert_eq!(secure_damage(7, 500, EntityKindV1::Epic), 60);
+    }
+}
+
+#[test]
+fn modern_boot_progress_is_per_holder_and_stops_at_mastery() {
+    for blessing in [Retribution::Flame,Retribution::Ice,Retribution::Bloody] {
+        let mut s=State {blessing,modern:true,..Default::default()};
+        s.update(&[],7);assert_eq!(s.credits,0);
+        s.update(&["boots".into()],4);
+        assert!(Status::from(s).display(0).0.contains("Neutral only"));
+        s.credit(1);assert!(Status::from(s).display(0).0.contains("Hero or camp"));
+        s.update(&["rapid_boots".into()],9);assert_eq!(s.credits,14);
+        s.ready=500;
+        s.update(&[],4);assert_eq!(s.credits,14);
+        s.update(&["boots".into()],4);assert_eq!(s.credits,15);
+        assert!(!s.ready(499));assert!(s.ready(500));
     }
 }

@@ -119,6 +119,78 @@
       "tag": "play",
       "z": 1,
       "is_follow": true
+    },
+    {
+      "type": "Animation",
+      "name": "mlbb_power_start",
+      "anim": "asset/mlbb_items/effects/mlbb_power_potion",
+      "tag": "start",
+      "z": 1,
+      "is_follow": true
+    },
+    {
+      "type": "Animation",
+      "name": "mlbb_power_end",
+      "anim": "asset/mlbb_items/effects/mlbb_power_potion",
+      "tag": "end",
+      "z": 1,
+      "is_follow": true
+    },
+    {
+      "type": "Animation",
+      "name": "mlbb_magic_start",
+      "anim": "asset/mlbb_items/effects/mlbb_magic_potion",
+      "tag": "start",
+      "z": 1,
+      "is_follow": true
+    },
+    {
+      "type": "Animation",
+      "name": "mlbb_magic_end",
+      "anim": "asset/mlbb_items/effects/mlbb_magic_potion",
+      "tag": "end",
+      "z": 1,
+      "is_follow": true
+    },
+    {
+      "type": "Animation",
+      "name": "mlbb_rock_start",
+      "anim": "asset/mlbb_items/effects/mlbb_rock_potion",
+      "tag": "start",
+      "z": 1,
+      "is_follow": true
+    },
+    {
+      "type": "Animation",
+      "name": "mlbb_rock_end",
+      "anim": "asset/mlbb_items/effects/mlbb_rock_potion",
+      "tag": "end",
+      "z": 1,
+      "is_follow": true
+    },
+    {
+      "type": "Animation",
+      "name": "mlbb_retribution_ice",
+      "anim": "asset/mlbb_items/effects/mlbb_retribution_ice",
+      "tag": "strike",
+      "z": 1,
+      "is_follow": false
+    },
+    {
+      "type": "Animation",
+      "name": "mlbb_retribution_flame",
+      "anim": "asset/mlbb_items/effects/mlbb_retribution_flame",
+      "tag": "strike",
+      "z": 1,
+      "is_follow": false
+    },
+    {
+      "type": "Animation",
+      "name": "mlbb_retribution_bloody",
+      "anim": "asset/mlbb_items/effects/mlbb_retribution_bloody",
+      "tag": "strike",
+      "z": 1,
+      "is_follow": false
     }
   ],
   "view_buffs": [
@@ -162,6 +234,27 @@
       "name": "mlbb_glowing_wand_scorch",
       "anim": "asset/mlbb_items/effects/mlbb_glowing_wand_scorch",
       "tag": "play",
+      "z": 1
+    },
+    {
+      "type": "Animated",
+      "name": "mlbb_power_potion",
+      "anim": "asset/mlbb_items/effects/mlbb_power_potion",
+      "tag": "aura",
+      "z": 1
+    },
+    {
+      "type": "Animated",
+      "name": "mlbb_magic_potion",
+      "anim": "asset/mlbb_items/effects/mlbb_magic_potion",
+      "tag": "aura",
+      "z": 1
+    },
+    {
+      "type": "Animated",
+      "name": "mlbb_rock_potion",
+      "anim": "asset/mlbb_items/effects/mlbb_rock_potion",
+      "tag": "aura",
       "z": 1
     }
   ]

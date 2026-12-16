@@ -1305,3 +1305,269 @@ fn selling_immortality_and_rebuying_a_new_copy_retains_the_original_deadline() {
     host.run(|s| simulate_immortal(&mut upgrade, s));
     assert!(host.state.buffs.iter().any(|b| b.name() == visuals::IMMORTALITY_READY));
 }
+
+#[test]
+fn necklace_heals_on_a_real_level_up_even_out_of_combat() {
+    unsafe extern "C" fn eleven(_: *const c_void,_:EntityHandleV1)->usize {11}
+    let mut h=Host::new();
+    h.state.hp[0]=420;
+    h.state.inventory=vec!["necklace_of_durance".into()];
+    let mut gear=make("necklace_of_durance",false,None);
+    for now in [360,420,480] {
+        h.state.tick=now;
+        h.run(|sim|gear.update(sim,0,0));
+    }
+    assert!(h.state.heals.is_empty());
+    h.table.entity_level=Some(eleven);
+    for now in [540,570,600,630,660,690,720] {
+        h.state.tick=now;
+        h.run(|sim|gear.update(sim,0,0));
+    }
+    assert_eq!(h.state.heals,vec![(0,50);4]);
+    let mut repurchased=make("necklace_of_durance",false,None);
+    for now in [750,780,810] {
+        h.state.tick=now;
+        h.run(|sim|repurchased.update(sim,0,0));
+    }
+    assert_eq!(h.state.heals.len(),4);
+}
+
+#[test]
+fn modern_rapid_leaves_runner_to_ghostatue_in_both_orders() {
+    unsafe extern "C" fn seed(_: *const c_void)->u64 {71313}
+    let rules=crate::loadout::Rules{modern_boots:true,..Default::default()};
+    crate::shop_mode::with_test_rules(71313,rules,|| {
+        for inventory in [vec!["rapid_boots"],vec!["ancient_ghostatue"],
+            vec!["rapid_boots","ancient_ghostatue"],vec!["ancient_ghostatue","rapid_boots"]] {
+            let mut h=Host::new();
+            h.table.seed=Some(seed);
+            h.state.inventory=inventory.iter().map(|s|s.to_string()).collect();
+            let mut gear:Vec<_>=inventory.iter().map(|&key|make(key,false,None)).collect();
+            let bonus=inventory.contains(&"ancient_ghostatue");
+            for t in [4.,5.,6.] {
+                h.state.tick=ticks(t);
+                h.state.buffs.clear();
+                h.run(|sim|for g in &mut gear {g.update(sim,0,0)});
+                let observed=h.state.buffs.iter().filter(|b|b.name()=="mlbb_shared_runner").map(|b|b.move_speed_mult).sum::<i32>();
+                assert_eq!(observed,if t>5. && bonus{12}else{0},"{inventory:?} at {t}");
+            }
+            h.state.removed_buffs.clear();
+            h.run(|sim|for g in &mut gear {g.on_damaged(sim,0,0,1,15,DamageTypeV1::Ad,AttackTypeV1::BaseAttack,false)});
+            assert_eq!(h.state.removed_buffs.iter().any(|(_,s)|s=="mlbb_shared_runner"),bonus);
+        }
+    })
+}
+
+#[test]
+fn sdk_sustain_counts_one_callback_with_two_items_and_uses_original_rates() {
+    unsafe extern "C" fn seed(_: *const c_void)->u64 {71314}
+    unsafe extern "C" fn side(_: *const c_void,e:EntityHandleV1)->usize {e.id().unwrap()}
+    let rules=crate::loadout::Rules{
+        stats:crate::loadout::Profile{balance:crate::loadout::Balance::Original,..Default::default()},
+        ..Default::default()
+    };
+    crate::shop_mode::with_test_rules(71314,rules,|| {
+        let mut h=Host::new();
+        h.table.seed=Some(seed);
+        h.table.entity_team=Some(side);
+        h.state.inventory=vec!["rapid_boots".into(),"haas_claws".into()];
+        h.state.hp[0]=500;
+        h.run(|sim|{
+            rules::note_inventory(sim);
+            for key in ["rapid_boots","haas_claws"] {
+                rules::sdk_sustain(sim,0,1,key,AttackTypeV1::BaseAttack,100);
+                rules::sdk_sustain(sim,0,1,key,AttackTypeV1::Skill,100);
+            }
+        });
+        h.state.tick=1;
+        h.run(rules::recover_sustain);
+        assert_eq!(h.state.heals,vec![(0,20)]);
+    });
+}
+
+#[test]
+fn rc6_spellblade_has_one_owner_in_both_orders_and_all_tiers() {
+    let mut outcomes = Vec::new();
+    for reverse in [false, true] {
+        for a in [false, true] {
+            for b in [false, true] {
+                let mut host = Host::new();
+                let mut items = [
+                    make("calamity_reaper", a, None),
+                    make("starlium_scythe", b, None),
+                ];
+                if reverse {
+                    items.reverse();
+                }
+                host.state.inventory = items.iter().map(|x| x.key()).collect();
+                let owner = rules::selected(&host.state.inventory, "calamity")
+                    .unwrap()
+                    .to_owned();
+                host.run(|s| {
+                    for item in &mut items {
+                        item.update(s, 0, 0)
+                    }
+                });
+                host.state.tick = 1;
+                host.state.cd[2] = 600;
+                host.run(|s| {
+                    for item in &mut items {
+                        item.update(s, 0, 0);
+                        assert!(item.armed > 1);
+                        item.on_attack(
+                            s,
+                            0,
+                            1,
+                            &mut 100,
+                            DamageTypeV1::Ad,
+                            AttackTypeV1::BaseAttack,
+                            false,
+                        );
+                    }
+                });
+                host.state.tick = 2;
+                host.run(|s| {
+                    for item in &mut items {
+                        item.update(s, 0, 0)
+                    }
+                });
+                let actual: Vec<_> = items
+                    .iter()
+                    .filter(|x| x.ready > 0)
+                    .map(|x| x.key())
+                    .collect();
+                println!(
+                    "order={:?} intended={owner} actual={actual:?} hits={:?}",
+                    host.state.inventory, host.state.typed
+                );
+                outcomes.push(actual == [owner] && host.state.typed.len() == 1);
+            }
+        }
+    }
+    assert!(outcomes.iter().all(|x| *x), "{outcomes:?}");
+}
+
+#[test]
+fn rc6_defensive_actives_wait_for_each_other() {
+    for wind_first in [false, true] {
+        let mut h = Host::new();
+        h.state.hp[0] = 250;
+        let mut wind = make("wind_of_nature", false, None);
+        let mut crown = make("winter_crown", false, None);
+        h.state.inventory = vec![wind.key(), crown.key()];
+        let hit = |s: &mut StableSim<'_>, wind: &mut MlbbItem| {
+            wind.on_damaged(s, 0, 0, 1, 10, DamageTypeV1::Ad, AttackTypeV1::Skill, false)
+        };
+        h.run(|s| {
+            if wind_first {
+                hit(s, &mut wind);
+            }
+            crown.update(s, 0, 0);
+            if !wind_first {
+                hit(s, &mut wind);
+            }
+        });
+        assert_eq!(wind.ready > 0, wind_first);
+        assert_eq!(crown.ready > 0, !wind_first);
+        h.state.tick = ticks(2.) + 1;
+        h.state.targetable = true;
+        h.run(|s| {
+            hit(s, &mut wind);
+            crown.update(s, 0, 0);
+        });
+        assert!(wind.ready > 0 && crown.ready > 0);
+    }
+}
+
+#[test]
+fn rc6_callback_inventory_is_local_fresh_and_cleared_on_restart() {
+    let mut h = Host::new();
+    h.state.tick = 10;
+    h.state.inventory = vec!["starlium_scythe".into(), "mythical_calamity_reaper".into()];
+    h.run(|s| rules::note_inventory(s));
+    h.state.inventory.clear();
+    h.state.tick += 1;
+    h.run(|s| {
+        assert!(rules::active(s, 0, "mythical_calamity_reaper", "calamity"));
+        assert!(!rules::active(s, 0, "starlium_scythe", "calamity"));
+        assert!(rules::inventory(s, 1).is_empty());
+    });
+    h.state.inventory.push("oracle".into());
+    h.run(|s| assert_eq!(rules::inventory(s, 0), ["oracle"]));
+    h.state.inventory.clear();
+    h.state.tick += 1;
+    h.run(|s| assert!(rules::inventory(s, 0).is_empty()));
+    h.state.tick = 10;
+    h.run(|s| {
+        rules::on_match_start(s);
+        assert!(rules::inventory(s, 0).is_empty());
+    });
+}
+
+#[test]
+fn rc6_role_penalties_use_class_and_keep_incomplete_stacks() {
+    use crate::champion_traits::Class::*;
+    for (class, war, belt, rose) in [
+        (None, 1, 1, 1),
+        (Some(Melee), 1, 1, 1),
+        (Some(Tank), 1, 1, 2),
+        (Some(Util), 2, 1, 2),
+        (Some(Range), 2, 2, 2),
+        (Some(Magician), 2, 2, 2),
+        (Some(Assassin), 1, 2, 2),
+    ] {
+        assert_eq!(role_divisor("war_axe", class), war);
+        assert_eq!(role_divisor("thunder_belt", class), belt);
+        assert_eq!(role_divisor("rose_gold_meteor", class), rose);
+    }
+    let d = role_divisor("thunder_belt", Some(Range));
+    assert_eq!([1, 2, 3, 4].map(|n| n / d), [0, 1, 1, 2]);
+}
+
+#[test]
+fn rc6_spellblade_leaves_divine_justice_and_azure_blade_independent() {
+    let mut h = Host::new();
+    let mut items = [
+        "endless_battle",
+        "azure_blade",
+        "starlium_scythe",
+        "calamity_reaper",
+    ]
+    .map(|k| make(k, false, None));
+    h.state.inventory = items.iter().map(|i| i.key()).collect();
+    h.state.tick = 10;
+    h.run(|s| {
+        for item in &mut items {
+            item.armed = 100;
+            item.on_attack(
+                s,
+                0,
+                1,
+                &mut 100,
+                DamageTypeV1::Ad,
+                AttackTypeV1::BaseAttack,
+                false,
+            );
+        }
+    });
+    assert_eq!(
+        items.each_ref().map(|x| x.ready > 0),
+        [true, true, true, false]
+    );
+    assert_eq!(items[3].armed, 0);
+    h.state.inventory.remove(2);
+    h.state.tick += 1;
+    h.run(|s| {
+        items[3].armed = 100;
+        items[3].on_attack(
+            s,
+            0,
+            1,
+            &mut 100,
+            DamageTypeV1::Ad,
+            AttackTypeV1::BaseAttack,
+            false,
+        );
+    });
+    assert_eq!(items[3].ready, 0);
+}

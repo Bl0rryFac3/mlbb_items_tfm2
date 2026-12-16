@@ -40,6 +40,7 @@ impl Proposal {
 
 #[derive(Default)]
 struct Seat {
+    wallet: crate::potions::Wallet,
     // Only the shop's committed debits can establish a resale price.
     paid: [Option<u32>; SLOTS],
     sold: Vec<(usize, String)>,
@@ -74,6 +75,7 @@ impl Seat {
 
 #[derive(Default)]
 struct Match {
+    potions: bool,
     policy: Swaps,
     boots: Boots,
     seats: [Seat; SEATS],
@@ -85,11 +87,12 @@ thread_local! {
     static TRADING: std::cell::Cell<bool> = const {std::cell::Cell::new(false)};
 }
 
-pub(crate) fn begin(seed: u64, policy: Swaps, boots: Boots) {
+pub(crate) fn begin(seed: u64, policy: Swaps, boots: Boots, potions: bool) {
+    if potions { crate::potions::reset(seed); }
     crate::tactics::shop::start_set();
     TRADING.with(|s| s.set(false));
     crate::purchase_timeline::trace(|| format!("swap mode seed={seed} policy={policy:?} boots={boots:?}"));
-    if policy != Swaps::Off && crate::tactics::shop::swaps_available() {
+    if (policy != Swaps::Off || potions) && crate::tactics::shop::swaps_available() {
         ACTIVE.store(true, Ordering::Release);
         MATCHES.with(|m| {
             let mut all = m.borrow_mut();
@@ -99,7 +102,7 @@ pub(crate) fn begin(seed: u64, policy: Swaps, boots: Boots) {
             all.insert(
                 seed,
                 Match {
-                    policy, boots,
+                    policy, boots, potions,
                     ..Match::default()
                 },
             );
@@ -174,6 +177,19 @@ struct Threats {
     magic: usize,
 }
 
+// Components (Deadly Blade) cannot satisfy a finished build. Include legacy
+// owners regardless of tier, including items sold in the other exchange.
+fn has_antiheal(has: &impl Fn(&str) -> bool) -> bool {
+    ["sea_halberd", "glowing_wand", "dominance_ice", "necklace_of_durance", "evil_hunter"]
+        .iter().any(|key| has(key))
+}
+
+fn needs_roar(has: &impl Fn(&str) -> bool, threat: &Threats) -> bool {
+    // Gun already covers Armor Buster. Only pay for Breaker on its own
+    // against three or more opponents above the armor threshold.
+    !has("malefic_roar") && threat.armor >= if has("malefic_gun") { 3 } else { 2 }
+}
+
 fn threats(sim: &StableSim<'_>, team: usize) -> Threats {
     let mut result = Threats::default();
     for enemy in (0..sim.player_count())
@@ -214,7 +230,7 @@ fn choose(
     ordinary_target(keys, threat, revive_spent, struggling, protected)
 }
 
-fn complete(keys: &[String]) -> bool {
+pub(crate) fn complete(keys: &[String]) -> bool {
     // The set of finished keys is static. Avoid rescanning every catalog row
     // for each of six items on every full inventory once a second.
     static FINISHED: std::sync::OnceLock<std::collections::HashSet<&'static str>> = std::sync::OnceLock::new();
@@ -251,7 +267,7 @@ fn boot_target(keys: &[String], unavailable: u8, t: ChampionTraits,
     let defensive = t.tank || matches!(t.class, Some(Class::Tank | Class::Util));
     let (key, reason) = if struggling && !has("immortality") && !has("winter_crown") {
         ("immortality", "Boots: survival")
-    } else if threat.sustain >= 2 && !has("sea_halberd") && !has("glowing_wand") && !has("dominance_ice") {
+    } else if threat.sustain >= 2 && !has_antiheal(&has) {
         (if defensive { "dominance_ice" } else if mage { "glowing_wand" } else { "sea_halberd" }, "Boots: anti-heal")
     } else if defensive && threat.magic >= 3 && !has("radiant_armor") {
         ("radiant_armor", "Boots: magic resist")
@@ -261,7 +277,7 @@ fn boot_target(keys: &[String], unavailable: u8, t: ChampionTraits,
         return None;
     } else if mage && threat.resistance >= 2 && !has("divine_glaive") {
         ("divine_glaive", "Boots: magic PEN")
-    } else if !mage && threat.armor >= 2 && !has("malefic_roar") && !has("malefic_gun") {
+    } else if !mage && needs_roar(&has, threat) {
         ("malefic_roar", "Boots: armor PEN")
     } else if carry && !mage && !has("windtalker") && !has("golden_staff") {
         ("windtalker", "Boots: crit + speed")
@@ -303,7 +319,7 @@ fn ordinary_target(keys: &[String], threat: &Threats, revive_spent: bool,
         "starlium_scythe",
         "feather_of_heaven",
     ]);
-    if threat.sustain >= 2 && !has("sea_halberd") && !has("glowing_wand") && !has("dominance_ice") {
+    if threat.sustain >= 2 && !has_antiheal(&has) {
         if let Some(i) = ad {
             return Some((i, "sea_halberd", "Anti-heal"));
         }
@@ -311,7 +327,7 @@ fn ordinary_target(keys: &[String], threat: &Threats, revive_spent: bool,
             return Some((i, "glowing_wand", "Anti-heal"));
         }
     }
-    if threat.armor >= 2 && !has("malefic_roar") && !has("malefic_gun") {
+    if needs_roar(&has, threat) {
         if let Some(i) = ad {
             return Some((i, "malefic_roar", "High armor"));
         }
@@ -362,7 +378,22 @@ pub(crate) fn sold(seed: u64, team: usize, lane: usize) -> Vec<(usize, String)> 
         m.seats[team * 5 + lane].sold.clone()).unwrap_or_default())
 }
 
-pub(crate) fn tick(sim: &StableSim<'_>) {
+// Resolve the previous frame's deferred buffs before end-of-match statistics.
+pub(crate) fn settle(sim: &mut StableSim<'_>) {
+    if !active() || (sim.tick()%CHECK_PERIOD!=1 && !sim.is_end()) {return;}
+    let seed=crate::role_gear::simulation_seed(sim);
+    MATCHES.with(|all| {
+        let mut all=all.borrow_mut();
+        let Some(m)=all.get_mut(&seed).filter(|m|m.potions) else {return};
+        for s in &mut m.seats {
+            if let Some((seat,id))=s.wallet.pending_player() {
+                s.wallet.tick(sim,seed,seat,id,true);
+            }
+        }
+    })
+}
+
+pub(crate) fn tick(sim: &mut StableSim<'_>) {
     if !active() {
         return;
     }
@@ -378,6 +409,11 @@ pub(crate) fn tick(sim: &StableSim<'_>) {
         let Some(m) = all.get_mut(&seed) else { return };
         m.tick = now;
         if now == 0 || now % CHECK_PERIOD != 0 {
+            if m.potions {
+                for seat in &mut m.seats {
+                    seat.wallet.check_owner(sim);
+                }
+            }
             return;
         }
         let _scope = crate::jungle_mode::scope(seed);
@@ -392,6 +428,7 @@ pub(crate) fn tick(sim: &StableSim<'_>) {
             }
             let seat = &mut m.seats[side * 5 + lane];
             seat.offer = None;
+            if m.policy == Swaps::Off {continue;}
             let Some(entity) = p.champion() else { continue };
             let id = entity.id();
             let ready = crate::mlbb::rules::item_ready(sim, id, "immortality");
@@ -486,7 +523,34 @@ pub(crate) fn tick(sim: &StableSim<'_>) {
             break;
             }
         }
+        if m.potions && !crate::multiplayer::active() {
+            for i in 0..sim.player_count() {
+                let Some(p)=sim.player_at(i) else {continue};
+                let (side,id)=(p.team(),p.id());
+                let Some(lane)=p.lane().map(|l|l.code() as usize)else{continue};
+                if side>=2 || lane>=5 {continue;}
+                let idx=side*5+lane;
+                let s=&mut m.seats[idx];
+                s.wallet.tick(sim,seed,idx,id,s.offer.is_some());
+            }
+        }
     });
+}
+
+pub(crate) fn shop_visit(seed:u64, idx:usize, now:usize,field:bool,athlete:u64) {
+    MATCHES.with(|all| {
+        let Ok(mut all)=all.try_borrow_mut()else{return};
+        if let Some(m)=all.get_mut(&seed).filter(|m|m.potions){
+            if let Some(s)=m.seats.get_mut(idx){s.wallet.visit(now,field,athlete);}
+        }
+    })
+}
+pub(crate) fn potion_buys(seed:u64, team:usize,lane:usize)->Vec<String>{
+    if team>=2 || lane>=5 {return vec![]}
+    MATCHES.with(|a|a.borrow().get(&seed).map(|m|m.seats[team*5+lane].wallet.bought.clone()).unwrap_or_default())
+}
+pub(crate) fn power_potion(seed:u64, side:usize, lane:usize, now:usize)->bool{
+    side<2 && lane<5 && MATCHES.with(|a|a.try_borrow().ok().is_some_and(|a|a.get(&seed).is_some_and(|m|m.potions && m.seats[side*5+lane].wallet.power(now))))
 }
 
 #[cfg(test)]
@@ -659,5 +723,77 @@ mod boot_tests {
             assert!(s.regular_used);
             assert_eq!(s.paid[..2],[Some(800);2]);
         }
+    }
+}
+
+#[cfg(test)]
+mod overlap_tests {
+    use super::*;
+    #[test]
+    fn rc6_late_swaps_respect_old_and_new_lifebane_items_and_pins() {
+        let t = Threats {
+            sustain: 3,
+            ..Default::default()
+        };
+        let carry = ChampionTraits {
+            class: Some(Class::Range),
+            scaling: Some(Scaling::Ad),
+            ..Default::default()
+        };
+        for hold in [
+            "necklace_of_durance",
+            "evil_hunter",
+            "sea_halberd",
+            "glowing_wand",
+            "dominance_ice",
+        ] {
+            let mut keys = [
+                "swift_boots",
+                "hunter_strike",
+                "haas_claws",
+                "corrosion_scythe",
+                "demon_hunter_sword",
+                "oracle",
+            ]
+            .map(str::to_owned);
+            keys[5] = format!("mythical_{hold}");
+            assert_eq!(ordinary_target(&keys, &t, false, false, 0), None);
+            assert_ne!(
+                boot_target(&keys, 0, carry, &t, false, &[]).map(|x| x.1),
+                Some("sea_halberd")
+            );
+            keys[5] = "oracle".into();
+            assert_eq!(
+                ordinary_target(&keys, &t, false, false, 0).unwrap().1,
+                "sea_halberd"
+            );
+            assert_eq!(ordinary_target(&keys, &t, false, false, 2), None);
+        }
+        assert!(!has_antiheal(&|k| k == "deadly_blade"));
+    }
+
+    #[test]
+    fn rc6_gun_and_roar_need_a_high_armor_team() {
+        let mut t = Threats {
+            armor: 2,
+            ..Default::default()
+        };
+        let mut keys = [
+            "swift_boots",
+            "hunter_strike",
+            "haas_claws",
+            "corrosion_scythe",
+            "mythical_malefic_gun",
+            "oracle",
+        ]
+        .map(str::to_owned);
+        assert_eq!(ordinary_target(&keys, &t, false, false, 0), None);
+        t.armor = 3;
+        assert_eq!(
+            ordinary_target(&keys, &t, false, false, 0),
+            Some((1, "malefic_roar", "High armor"))
+        );
+        keys[5] = "mythical_malefic_roar".into();
+        assert_eq!(ordinary_target(&keys, &t, false, false, 0), None);
     }
 }

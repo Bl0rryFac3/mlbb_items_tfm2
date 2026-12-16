@@ -158,6 +158,32 @@ const ROW_SOURCE: &str = r##"%NODE%:empty {
 const STATS_HINT: &str =
     "Edit item stats and queue a manual patch. Minimum, Maximum and Protected affect automatic patches.";
 
+// Use the game's selectable labels for centered, theme-aware On and Off states.
+// Keep a visible outline even when an enabled control is switched off.
+const PATCH_SWITCH: &str = r##"    #%ID%_frame:color {
+      anchor_x: 1;
+      pivot_x: 1;
+      x: %X%px;
+      y: 18px;
+      width: %WIDTH%px;
+      height: 40px;
+      color: #747d8cff;
+      stroke: 1;
+      back_color: #00000000;
+      rounding: Uniform { rounding: 8; }
+      ignore_event: true;
+    }
+    #%ID%:color_selectable {
+      @"asset/base/style/main#strategy_option";
+      anchor_x: 1;
+      pivot_x: 1;
+      x: %X%px;
+      y: 18px;
+      width: %WIDTH%px;
+      height: 40px;
+      text: "%LABEL%";
+    }"##;
+
 const WINDOW_SOURCE: &str = r##"%NODE%:empty {
   width: 1920px;
   height: 1080px;
@@ -196,7 +222,8 @@ const WINDOW_SOURCE: &str = r##"%NODE%:empty {
       @"asset/base/style/main#bold_label";
       x: 24px;
       y: 20px;
-      width: 900px;
+      width: 358px;
+      fit_width: true;
       height: 36px;
       size: 24;
       align_y: Center;
@@ -271,6 +298,9 @@ const WINDOW_SOURCE: &str = r##"%NODE%:empty {
       text:{text:"Diagnostics";size:15;align_x:Center;align_y:Center;}
       hint:"Export the mod version and hook status. The report includes no career data.";
     }
+
+    %AUTOMATIC_SWITCH%
+    %NOTES_SWITCH%
 
     #frequency_fill:color {
       anchor_x: 1;
@@ -1024,6 +1054,32 @@ fn said_of(key: &str, english: &str, count: &str) -> String {
     clean(&text::ui_string(key, english).replace("{N}", count))
 }
 
+fn patch_switch(id: &str, x: &str, width: &str, label: &str) -> String {
+    fill(PATCH_SWITCH, &[("%ID%", id), ("%X%", x), ("%WIDTH%", width), ("%LABEL%", label)])
+}
+
+fn paint_switch(ctx: &mut StableClient<'_>, window: &Window, id: &str, on: bool) {
+    let label = if id == "automatic" { automatic_words(on) } else { notes_words(!on) };
+    let style = super::strategy_ui::toggle_style_sized(on, 16);
+    ctx.ui_set_properties(&window.under(&format!(".popup.{id}")), &format!(r#"{style} text:"{label}";"#));
+}
+
+fn automatic_words(enabled: bool) -> String {
+    if enabled {
+        said("automatic_on", "Automatic Item Patches On")
+    } else {
+        said("automatic_off", "Automatic Item Patches Off")
+    }
+}
+
+fn notes_words(muted: bool) -> String {
+    if muted {
+        said("notes_off", "Item Patch Notes Off")
+    } else {
+        said("notes_on", "Item Patch Notes On")
+    }
+}
+
 // The header's Patch Frequency button as `period` has it ("Patch Frequency:
 // Moderate"), in the words the game gives its own setting.
 fn frequency_words(period: Period) -> String {
@@ -1660,7 +1716,9 @@ fn show_page(ctx: &mut StableClient<'_>, window: &mut Window, index: usize, fram
 // Opens the window over the dialog at `dialog`. Nothing where it cannot be
 // spawned, or no save's patch state is there to show.
 fn open(ctx: &mut StableClient<'_>, dialog: &str, frame: u32) -> Option<Window> {
-    let period = crate::patches::settings(|state| state.period)?;
+    let (period, automatic, muted) = crate::patches::settings(|state| {
+        (state.period, state.automatic_enabled(), state.mute_notes)
+    })?;
     // Under the layout root the dialog is in, and failing that beside the
     // dialog, under the root of its own layout: the window centres itself
     // on whichever it is given.
@@ -1699,6 +1757,8 @@ fn open(ctx: &mut StableClient<'_>, dialog: &str, frame: u32) -> Option<Window> 
                 .as_str(),
             ),
             ("%FREQUENCY%", frequency_words(period).as_str()),
+            ("%AUTOMATIC_SWITCH%", &patch_switch("automatic", "-1163", "300", &automatic_words(automatic))),
+            ("%NOTES_SWITCH%", &patch_switch("notes", "-916", "235", &notes_words(muted))),
             ("%EXPORT%", said("settings_export", "Export").as_str()),
             (
                 "%EXPORT_HINT%",
@@ -1794,6 +1854,8 @@ fn open(ctx: &mut StableClient<'_>, dialog: &str, frame: u32) -> Option<Window> 
         ".popup.import",
         ".popup.export",
         ".popup.frequency",
+        ".popup.automatic",
+        ".popup.notes",
         ".popup.diagnostics",
         ".popup.footer.back",
         ".popup.footer.only",
@@ -1801,6 +1863,8 @@ fn open(ctx: &mut StableClient<'_>, dialog: &str, frame: u32) -> Option<Window> 
     ] {
         ctx.ui_register_path_events(&window.under(node), handle_click);
     }
+    paint_switch(ctx, &window, "automatic", automatic);
+    paint_switch(ctx, &window, "notes", !muted);
     paint_queue(ctx, &mut window, frame);
 
     // On the item it was last closed on, or on the first.
@@ -2075,8 +2139,33 @@ fn sync_window(ctx: &mut StableClient<'_>, dialog: Option<&str>, frame: u32) {
         window.notice = None;
     }
 
-    // The header's Patch Frequency: each click is the next of the game's
-    // three choices, and the footer says what it means.
+    // Automatic changes and inbox articles are separate career preferences.
+    let automatic = window.under(".popup.automatic");
+    if settled && clicks.iter().any(|path| *path == automatic) {
+        let mut enabled = false;
+        if crate::patches::edit_settings(|state| enabled = state.toggle_automatic()) {
+            paint_switch(ctx, window, "automatic", enabled);
+            window.notice = Some(if enabled {
+                said("automatic_resume", "Scheduled patches are on. An overdue patch can apply now.")
+            } else {
+                said("automatic_pause", "Scheduled patches are off. Current stats stay and manual patches still work.")
+            });
+            changed = true;
+        }
+    }
+    let notes = window.under(".popup.notes");
+    if settled && clicks.iter().any(|path| *path == notes) {
+        let mut muted = false;
+        if crate::patches::edit_settings(|state| {
+            state.mute_notes = !state.mute_notes;
+            muted = state.mute_notes;
+        }) {
+            paint_switch(ctx, window, "notes", !muted);
+            window.notice = Some(said("notes_hint",
+                "This only affects future item news. Balance updates and existing messages stay the same."));
+            changed = true;
+        }
+    }
     let frequency = window.under(".popup.frequency");
     if settled && clicks.iter().any(|path| *path == frequency) {
         let mut now = None;
@@ -2185,8 +2274,8 @@ fn show_import(ctx: &mut StableClient<'_>, window: &Window, pending: &transfer::
         text:{text:"Replace settings"; size:17; align_x:Center; align_y:Center;}
       }
       #merge:color_icon_button {
-        @"asset/base/style/main#primary_button"; x:836px; y:575px; width:248px; height:44px;
-        text:{text:"Merge settings"; size:17; color:#141820ff; align_x:Center; align_y:Center;}
+        @"asset/base/style/main#secondary_button"; x:836px; y:575px; width:248px; height:44px;
+        text:{text:"Merge settings"; size:17; align_x:Center; align_y:Center;}
       }
     }"##;
     let parent = window.under(".popup");

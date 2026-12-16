@@ -882,5 +882,17 @@
   "evil_hunter": {
     "attack": 34,
     "attack_speed_mult": 16
+  },
+  "necklace_of_durance": {
+    "magic_power": 33,
+    "hp": 150,
+    "skill_cooldown_mult": 5,
+    "ult_cooldown_mult": 5
+  },
+  "mythical_necklace_of_durance": {
+    "magic_power": 45,
+    "hp": 203,
+    "skill_cooldown_mult": 10,
+    "ult_cooldown_mult": 10
   }
 }

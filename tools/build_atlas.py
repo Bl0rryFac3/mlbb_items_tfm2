@@ -29,6 +29,12 @@ for s in specs:
    if s.get('custom_adaptation'):d.polygon([(49,47),(61,47),(61,61),(49,61)],fill='#745228',outline='#ffe0a1');d.line((51,57,58,50),fill='#ffe0a1',width=2);d.line((51,50,58,57),fill='#ffe0a1',width=2)
   if s.get('legacy') or s.get('restored_legacy'):d.rectangle((2,48,61,61),fill='#392d27');d.text((9,50),'LEGACY',font=font,fill='#d8b595')
   put(('mythical_' if upgraded else '')+s['key'],tile)
+# Temporary consumables have UI frames only, outside the saved equipment indices.
+for potion in ['power_potion','magic_potion','rock_potion']:
+ tile=Image.new('RGBA',(64,64),(22,20,31,255))
+ tile.alpha_composite(Image.open(S/(potion+'.png')).convert('RGBA'),(5,5))
+ ImageDraw.Draw(tile).rectangle((1,1,62,62),outline='#b8d4ce',width=2)
+ put(potion,tile)
 D=R/'aseprite_resources/ingame';canvas.save(D/'item_icons_640X640#sheet.png');(D/'item_icons_640X640#data.sprite_sheet').write_text(json.dumps({'images':frames},indent=1)+'\n')
 preview=Image.new('RGB',(660,390),'#16131f');draw=ImageDraw.Draw(preview)
 for i,k in enumerate(['holy_crystal','winter_crown','radiant_armor','demon_hunter_sword','immortality','blade_of_despair']):

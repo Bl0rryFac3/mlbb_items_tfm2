@@ -61,6 +61,12 @@ pub(crate) struct State {
     // window. They keep their own calendar, not the game's.
     #[serde(rename = "pf")]
     pub period: Period,
+    // A local career preference. Missing in older careers means show news.
+    #[serde(rename = "mute_notes")]
+    pub mute_notes: bool,
+    // Untouched careers inherit config-autopatch.json, including old opt-outs.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub automatic: Option<bool>,
     // The in-game day ([`day_number`]) the automatic patches' clock was last
     // started on: the last automatic patch, or the day this save's patches
     // were first seen on a build that has the setting. The next is due a
@@ -94,6 +100,23 @@ pub(crate) struct PassiveSnapshot {
 }
 
 impl State {
+    pub(crate) fn automatic_enabled(&self) -> bool {
+        self.automatic.unwrap_or_else(|| super::tuning::tuning().automatic)
+    }
+
+    pub(crate) fn toggle_automatic(&mut self) -> bool {
+        let enabled = !self.automatic_enabled();
+        self.automatic = Some(enabled);
+        enabled
+    }
+
+    pub(crate) fn automatic_due(&self, today: Option<i64>) -> bool {
+        self.automatic_enabled() && matches!(
+            (today, self.since),
+            (Some(day), Some(start)) if day.saturating_sub(start) >= self.period.days()
+        )
+    }
+
     pub(crate) fn passive_snapshot(&self) -> PassiveSnapshot {
         PassiveSnapshot { presets: self.passives.clone(), tuning: self.passive_tuning.clone() }
     }
@@ -370,5 +393,76 @@ impl State {
     // How many numbers wait for the next manual patch.
     pub(crate) fn staged_count(&self) -> usize {
         self.staged.values().map(BTreeMap::len).sum()
+    }
+}
+
+#[test]
+fn item_news_preference_survives_save_and_keeps_the_patch_clock() {
+    let mut older = State::parse(r#"{"v":2,"pd":127}"#).unwrap();
+    assert!(!older.mute_notes);
+    older.mute_notes = true;
+    older.queued = true;
+    let back = State::parse(&older.to_json()).unwrap();
+    assert!(back.mute_notes && back.queued);
+    assert_eq!(back.since, Some(127));
+    assert_eq!(back.period.days(), older.period.days());
+}
+
+#[test]
+fn older_patch_states_inherit_config_until_first_toggle() {
+    for version in [1, 2] {
+        let mut state = State::parse(&format!(r#"{{"v":{version},"pd":127,"pf":"Rare"}}"#)).unwrap();
+        assert_eq!(state.automatic, None);
+        assert!(!state.to_json().contains("automatic"));
+        let inherited = super::tuning::tuning().automatic;
+        assert_eq!(state.automatic_enabled(), inherited);
+        assert_eq!(state.toggle_automatic(), !inherited);
+        let mut saved = State::parse(&state.to_json()).unwrap();
+        assert_eq!(saved.automatic, Some(!inherited));
+        assert_eq!(saved.toggle_automatic(), inherited);
+        assert_eq!(saved.automatic, Some(inherited));
+        assert_eq!(saved.period, Period::Rare);
+        assert_eq!(saved.since, Some(127));
+    }
+}
+
+#[test]
+fn independent_patch_switches_preserve_queue_and_balance() {
+    for auto in [true, false] {
+        for mute in [true, false] {
+            let mut state = State::parse(r#"{"v":2,"pd":120,"pf":"Frequent","n":7,"q":true,"x":{"ancient_ghostatue":{"hp":471}},"s":{"ancient_ghostatue":{"hp":472}}}"#).unwrap();
+            state.automatic = Some(auto);
+            state.mute_notes = mute;
+            let mut saved = State::parse(&state.to_json()).unwrap();
+            assert_eq!(saved.automatic_due(Some(144)), auto);
+            assert_eq!(saved.mute_notes, mute);
+            assert_eq!(saved.toggle_automatic(), !auto);
+            assert_eq!(saved.mute_notes, mute);
+            assert_eq!(saved.number, 7);
+            assert!(saved.queued);
+            assert_eq!(saved.staged, state.staged);
+            assert_eq!(saved.exact, state.exact);
+            assert_eq!(saved.since, state.since);
+            assert_eq!(saved.period, state.period);
+        }
+    }
+}
+
+#[test]
+fn scheduled_patches_keep_their_clock_across_opt_out() {
+    for period in [Period::Rare, Period::Normal, Period::Frequent] {
+        let mut state = State { period, automatic: Some(true), ..Default::default() };
+        assert!(!state.automatic_due(Some(400)));
+        state.since = Some(200);
+        let due = 200 + period.days();
+        assert!(!state.automatic_due(None));
+        assert!(!state.automatic_due(Some(due - 1)));
+        assert!(state.automatic_due(Some(due)));
+        assert!(!state.toggle_automatic());
+        assert!(!state.automatic_due(Some(due + 100)));
+        assert!(state.toggle_automatic());
+        assert!(state.automatic_due(Some(due + 100)));
+        state.since = Some(due + 100);
+        assert!(!state.automatic_due(Some(due + 100)));
     }
 }

@@ -1840,11 +1840,14 @@ unsafe fn extra_slot_pick(
         })
 }
 
-// Some native plans already name a recipe part as a destination before
-// the first shop decision. A committed part then consumes an entire slot.
-// Only rewrite known MLBB components, never another mod's unknown key.
-fn component_destination(key: &str) -> bool {
-    crate::mlbb::catalog_rows().any(|(name, _, tier, _, _)| name == key && tier < 4)
+// A native plan can arrive with an unfinished part or a retired destination.
+// Repair only known automatic targets at expansion. A non-Mythical finished
+// item can still be valid under the career's item rules.
+fn invalid_automatic_destination(key: &str) -> bool {
+    let base = key.strip_prefix("mythical_").unwrap_or(key);
+    crate::mlbb::catalog_rows().any(|(name, _, tier, retired, has_mythical)| {
+        name == base && (key == base || has_mythical) && (retired || tier < 4)
+    })
 }
 
 fn same_equipment(a: &str, b: &str) -> bool {
@@ -1909,11 +1912,24 @@ mod destination_tests {
     fn native_parts_are_not_finished_targets() {
         for key in ["hunters_knife", "expert_gloves", "boots", "magic_wand",
                     "iron_hunting_bow", "windforged_core"] {
-            assert!(component_destination(key), "{key}");
+            assert!(invalid_automatic_destination(key), "{key}");
         }
         for key in ["ice_force", "warrior_boots", "brute_force_breastplate",
                     "mythical_endless_battle", "another_mod"] {
-            assert!(!component_destination(key), "{key}");
+            assert!(!invalid_automatic_destination(key), "{key}");
+        }
+    }
+
+    #[test]
+    fn retired_targets_are_repaired_but_restored_gear_and_unknown_items_stay() {
+        for key in ["twilight_armor", "mythical_twilight_armor"] {
+            assert!(invalid_automatic_destination(key));
+        }
+        for key in ["ancient_ghostatue", "mythical_ancient_ghostatue",
+                    "legacy_windtalker", "mythical_legacy_windtalker",
+                    "mythical_bloodlust_axe", "necklace_of_durance",
+                    "mythical_necklace_of_durance", "mythical_other_mod"] {
+            assert!(!invalid_automatic_destination(key), "{key}");
         }
     }
 
@@ -2049,14 +2065,14 @@ unsafe fn repair_automatic_targets(
         };
         let repeats = slots[..slot].iter().any(conflicts)
             || pins.iter().skip(slot + 1).flatten().any(conflicts);
-        let part = growing && name.as_deref().is_some_and(component_destination);
-        if !repeats && !part {
+        let invalid = growing && name.as_deref().is_some_and(invalid_automatic_destination);
+        if !repeats && !invalid {
             continue;
         }
         let mut taken = slots.to_vec();
         if growing {
-            // An unresolved part cannot satisfy a boots or jungle rule.
-            taken.retain(|&i| !catalog_name_at(ctx, i).is_some_and(|key| component_destination(&key)));
+            // Invalid targets must not consume the replacement budget.
+            taken.retain(|&i| !catalog_name_at(ctx, i).is_some_and(|key| invalid_automatic_destination(&key)));
         }
         // Honour the seat's gear choices and reserve late pins during
         // component repair. A clashing pin was already handled above.

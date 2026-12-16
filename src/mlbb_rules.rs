@@ -38,11 +38,18 @@ impl TimedStack {
 }
 
 pub(super) fn inventory(ctx: &StableSim<'_>, entity: usize) -> Vec<String> {
-    (0..ctx.player_count())
+    let live = (0..ctx.player_count())
         .filter_map(|i| ctx.player_at(i))
         .find(|p| p.champion().is_some_and(|e| e.id() == entity))
         .map(|p| p.item_keys())
-        .unwrap_or_default()
+        .unwrap_or_default();
+    if !live.is_empty() { return live; }
+    // TFM2 can move the holder's item list out during item callbacks. Only
+    // bridge that short window. Never carry gear between entities or games.
+    let key = (crate::heal_shield_power::game_of(ctx), ctx.seed());
+    GAMES.with(|games| games.borrow().get(&key)
+        .filter(|g| ctx.tick().checked_sub(g.snapshot_tick).is_some_and(|age| age <= 1))
+        .and_then(|g| g.equipment.get(&entity)).cloned().unwrap_or_default())
 }
 pub(super) fn base(key: &str) -> &str {
     key.strip_prefix("mythical_").unwrap_or(key)
@@ -152,6 +159,8 @@ struct Cycle {
 struct Game {
     tick: usize,
     cycles: HashMap<usize, Cycle>,
+    snapshot_tick: usize,
+    equipment: HashMap<usize, Vec<String>>,
     next_instance: u64,
     leases: HashMap<(usize, &'static str, bool), Vec<(u64, usize)>>,
 }
@@ -392,6 +401,7 @@ struct RecipientGame {
     penetration: HashMap<usize, Penetration>,
     sustain: HashMap<usize, (usize, Sustain)>,
     pending_sustain: Vec<SustainHeal>,
+    sdk_owner: HashMap<usize,String>,
     pending_recovery: Vec<(usize, usize, usize)>,
     cooldowns: HashMap<(usize, String), usize>,
     // Lookup is per equipped item, every tick. Borrow the catalog names
@@ -576,20 +586,28 @@ pub(super) fn grants_sustain(key: &str) -> bool {
 }
 
 impl Sustain {
-    fn note(&mut self, key: &str) {
+    #[cfg(test)]
+    fn note(&mut self, key: &str) { self.note_for(key, Default::default()); }
+    fn note_for(&mut self, key: &str, profile: crate::loadout::Profile) {
         let family = base(key);
         let scale = if family == key { 1. } else { 1.25 };
+        let rate_for = |field| {
+            let configured = crate::passive_tuning::value(family,field,12.);
+            if profile.balance == crate::loadout::Balance::Original {
+                crate::original::value(profile, family, "vamp", configured as i64) as f64
+            } else { configured }
+        };
         match family {
             "haas_claws" => {
-                let rate = crate::passive_tuning::value(family, "lifesteal", 12.);
+                let rate = rate_for("lifesteal");
                 self.lifesteal = self.lifesteal.max((rate * scale).round() as usize);
             }
             "concentrated_energy" => {
-                let rate = crate::passive_tuning::value(family, "lifesteal", 12.);
+                let rate = rate_for("lifesteal");
                 self.hybrid = self.hybrid.max((rate * scale).round() as usize);
             }
             "bloodlust_axe" => {
-                let rate = crate::passive_tuning::value(family, "spell_vamp", 12.);
+                let rate = rate_for("spell_vamp");
                 self.spell_vamp = self.spell_vamp.max((rate * scale).round() as usize);
             }
             _ => {}
@@ -693,20 +711,34 @@ pub(super) fn recover_sustain(ctx: &mut StableSim<'_>) {
             && target.kind() != Some(EntityKindV1::Nexus)
         {
             crate::heal_shield_power::unraised(|| ctx.heal(hit.source, hit.source, hit.amount));
+            crate::retribution::trace(||format!("sustain seed={} tick={now} source={} heal={}",ctx.seed(),hit.source,hit.amount));
         }
     }
 }
 
+// A champion has one item callback per slot. Only the first item's family reports
+// a hit. Unique-instance selection runs before this function and rejects duplicates.
+pub(super) fn sdk_sustain(ctx:&StableSim<'_>,source:usize,target:usize,key:&str,at:AttackTypeV1,damage:usize) {
+    let game=crate::heal_shield_power::game_of(ctx);
+    let owner=RECIPIENTS.with(|r|r.borrow().get(&game)
+        .and_then(|s|s.sdk_owner.get(&source)).is_some_and(|first|base(first)==key));
+    if !owner || source==target {return}
+    let Some(e)=ctx.get_entity(target) else {return};
+    if e.is_tower() || e.kind()==Some(EntityKindV1::Nexus) {return}
+    note_sustain_hit(game,source,target,ctx.tick(),at.code(),damage,e.hp().0,e.shield());
+}
+
 pub(super) fn note_inventory(ctx: &StableSim<'_>) {
     let track_penetration = crate::tactics::heal_shield::penetration_installed();
-    let track_sustain = crate::tactics::heal_shield::landing_installed();
-    if !track_penetration && !track_sustain {
-        return;
-    }
+    let landing = crate::tactics::heal_shield::landing_installed();
+    let mut sdk_owner = HashMap::new();
     let game = crate::heal_shield_power::game_of(ctx);
     let mut entries = HashMap::new();
     let mut sustain_entries = HashMap::new();
-    let profile = crate::shop_mode::profile(crate::role_gear::simulation_seed(ctx));
+    let mut equipment = HashMap::with_capacity(ctx.player_count());
+    let seed = crate::role_gear::simulation_seed(ctx);
+    let rules = crate::shop_mode::rules(seed);
+    let profile = rules.stats;
     for i in 0..ctx.player_count() {
         let Some(p) = ctx.player_at(i) else {
             continue;
@@ -718,10 +750,11 @@ pub(super) fn note_inventory(ctx: &StableSim<'_>) {
         let mut sustain = Sustain::default();
         // Repeated copies of a unique item do not duplicate its unique PEN.
         let mut seen = std::collections::HashSet::new();
-        for key in p.item_keys() {
-            if track_sustain {
-                sustain.note(&key);
-                if let Some(rate) = STAT_SUSTAIN.get().and_then(|stats| stats.get(&key)) {
+        let keys=p.item_keys();
+        for key in &keys {
+            {
+                sustain.note_for(&key, profile);
+                if let Some(rate) = STAT_SUSTAIN.get().and_then(|stats| stats.get(key)) {
                     let configured = crate::patches::live::config_for(&key)
                         .and_then(|config| config.vamp)
                         .map_or(*rate, |value| value.max(0) as usize);
@@ -743,12 +776,8 @@ pub(super) fn note_inventory(ctx: &StableSim<'_>) {
                 continue;
             }
             if let Some(s) = super::specs().iter().find(|s| s.key == base) {
-                pen.flat_ad += s
-                    .stats
-                    .get("flat_physical_penetration")
-                    .copied()
-                    .unwrap_or(0)
-                    .max(0) as usize;
+                let physical = s.stats.get("flat_physical_penetration").copied().unwrap_or(0);
+                pen.flat_ad += crate::original::value(profile, base, "flat_physical_penetration", i64::from(physical)).max(0) as usize;
                 let magic = s.stats.get("flat_magic_penetration").copied().unwrap_or(0);
                 pen.flat_ap += crate::original::value(profile, base, "flat_magic_penetration",
                     i64::from(magic)).max(0) as usize;
@@ -767,12 +796,29 @@ pub(super) fn note_inventory(ctx: &StableSim<'_>) {
         if track_penetration {
             entries.insert(id, pen);
         }
+        if rules.potions && p.lane().is_some_and(|l|crate::swaps::power_potion(seed,p.team(),l.code() as usize,ctx.tick())) {
+            sustain.lifesteal += 15;
+        }
         if sustain.lifesteal > 0 || sustain.hybrid > 0 || sustain.spell_vamp > 0 || sustain.flat != [0; 3] {
-            if let Some(token) = crate::tactics::heal_shield::entity_token(game, id) {
+            if !landing {
+                if let Some(first)=keys.first() {
+                    sdk_owner.insert(id,first.clone());
+                    sustain_entries.insert(id,(id,sustain));
+                }
+            } else if let Some(token) = crate::tactics::heal_shield::entity_token(game, id) {
                 sustain_entries.insert(token, (id, sustain));
             }
         }
+        equipment.insert(id, keys);
     }
+    GAMES.with(|games| {
+        let mut games = games.borrow_mut();
+        let key = (game, ctx.seed());
+        if games.len() >= 16 && !games.contains_key(&key) { games.clear(); }
+        let g = games.entry(key).or_default();
+        g.snapshot_tick = ctx.tick();
+        g.equipment = equipment;
+    });
     RECIPIENTS.with(|r| {
         let mut r = r.borrow_mut();
         if r.len() >= 16 && !r.contains_key(&game) {
@@ -782,6 +828,7 @@ pub(super) fn note_inventory(ctx: &StableSim<'_>) {
         g.tick = ctx.tick();
         g.penetration = entries;
         g.sustain = sustain_entries;
+        g.sdk_owner=sdk_owner;
     });
 }
 fn penetration_settings(key: &str, base: f64, cap: f64) -> (usize, usize, usize, usize) {
@@ -965,6 +1012,13 @@ pub(crate) fn aid_events(
         )
     })
 }
+pub(super) fn defensive_active_running(ctx: &StableSim<'_>, id: usize) -> bool {
+    let game = crate::heal_shield_power::game_of(ctx);
+    let now = ctx.tick();
+    RECIPIENTS.with(|r| r.borrow().get(&game).and_then(|g| g.units.get(&id))
+        .is_some_and(|u| now < u.stasis_until || now < u.physical_until))
+}
+
 pub(super) fn note_protection(ctx: &StableSim<'_>, id: usize, kind: &str, until: usize) {
     let game = crate::heal_shield_power::game_of(ctx);
     RECIPIENTS.with(|r| {

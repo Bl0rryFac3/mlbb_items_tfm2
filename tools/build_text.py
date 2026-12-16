@@ -91,6 +91,9 @@ for spec in specs:
   mechanics[key] = reviewed[key]['base']
 for key in ('malefic_gun', 'legacy_windtalker', 'feather_of_heaven', 'wind_of_nature', 'vampire_mallet', 'magic_blade', 'rose_gold_meteor', 'ice_queen_wand', 'mystic_container', 'queens_wings', 'star_shard', 'war_axe', 'starlium_scythe', 'shadow_twinblades'):
  mechanics[key] = reviewed[key]['base']
+for key in ('war_axe','thunder_belt','rose_gold_meteor','sea_halberd','starlium_scythe','calamity_reaper','wind_of_nature','winter_crown'):
+ mechanics[key] = reviewed[key]['base']
+mechanics['golden_staff'] = mechanics['golden_staff'].replace('current catalog equipment crit','current equipment crit including balance and patch adjustments')
 print('Additional components requiring review:',missing)
 (R/'catalog/mechanics.json').write_text(json.dumps(mechanics,indent=2)+'\n')
 old=json.loads((R/'text/item.i18n').read_text());en={k:v for k,v in old['en'].items() if k in ['category','info','tier_header','related','tier','spec']}
@@ -100,12 +103,17 @@ assert set(player)=={s['key'] for s in specs}, 'Every equipment entry needs revi
 for s in specs:
  def description(form):
   desc=player[s['key']][form]
+  if 'adaptive_force' in s['stats']:
+   n=s['stats']['adaptive_force']
+   desc=f'Adaptive Attack: +{n} Ability Power or +{(n*6+5)//10} Attack Damage.'+('\n'+desc if desc else '')
   if s['stats'].get('flat_physical_penetration'):desc+=('\n' if desc else '')+'+'+str(s['stats']['flat_physical_penetration'])+' Physical Penetration.'
   if s['stats'].get('flat_magic_penetration'):desc+=('\n' if desc else '')+'+'+str(s['stats']['flat_magic_penetration'])+' Magic Penetration.'
   if s.get('legacy'):desc='Retired equipment.\n'+desc
   return '\n'+colour_tooltip(desc) if desc else ''
  en[s['key']]={'name':('Legacy ' if s.get('legacy') else '')+s['name'],'option':description('base')}
  if s['mythical']:en['mythical_'+s['key']]={'name':('Legacy ' if s.get('legacy') else '')+'Mythical '+s['name'],'option':description('mythical')}
+for key,label in [('power_potion','Power Potion'),('magic_potion','Magic Potion'),('rock_potion','Rock Potion')]:
+ en[key]={'name':label,'option':'Temporary effect. Uses no equipment slot.'}
 stock_keys=['ironsword','dagger','steel_armor','mystic_cloak','arcane_crystal','vital_orb','soldiers_longsword','wind_dagger','gatekeepers_armor','night_hood','spirit_crystal','hardened_heart','ruinous_blade','twin_stormblade','black_knights_heavy_plate','dusk_raven','staff_of_rapture','ring_of_reincarnation','conquerors_greatsword','thunderclaw','eternal_iron_plate','souls_edge','angels_fang','hourglass_of_eternity','warlords_final_judgement','storm_sovereign','impregnable_fortress','veil_of_annihilation','prophet_of_the_abyss','giants_horn_shard']
 for key in stock_keys:en[key]={'name':'[TFM2] '+key.replace('_',' ').title()}
 # English fallback entries for all supported upstream locales; no false translated claims.

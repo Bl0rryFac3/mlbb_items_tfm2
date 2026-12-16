@@ -2522,7 +2522,8 @@ fn fill_tip(ctx: &mut StableClient<'_>, key: &str, cost: Option<usize>, roam:Opt
     let boot_context = super::roam_ui::has_boot_context(key, roam);
     let option = if boot_context {
         let base = option.as_ref().map_or("", |(_, text)| text.as_str());
-        let text = super::roam_ui::context_option(base, roam, tick);
+        let current = crate::patches::text::option_now(key);
+        let text = super::roam_ui::context_option(current.as_deref().unwrap_or(base), roam, tick);
         Some((text.clone(), text))
     } else {
         option

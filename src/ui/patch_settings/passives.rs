@@ -52,8 +52,8 @@ const PANEL: &str = r##"passive:empty {
     text:{text:"Reset to default"; size:16; align_x:Center; align_y:Center;}
   }
   #apply:color_icon_button {
-    @"asset/base/style/main#primary_button"; x:440px; y:658px; width:220px; height:44px;
-    text:{text:"Apply changes"; size:16; color:#141820ff; align_x:Center; align_y:Center;}
+    @"asset/base/style/main#secondary_button"; x:440px; y:658px; width:220px; height:44px;
+    text:{text:"Apply changes"; size:16; align_x:Center; align_y:Center;}
   }
   #undo:color_icon_button {
     @"asset/base/style/main#tertiary_button"; x:736px; y:658px; width:240px; height:44px;

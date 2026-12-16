@@ -164,12 +164,12 @@ fn panel(view: &mut View) -> String {
             .or_else(|| crate::game_text::item_name(&lang, &p.item)).unwrap_or(&p.item);
         let base = p.item.strip_prefix("mythical_").unwrap_or(&p.item);
         let tier = crate::mlbb::catalog_rows().find(|entry| entry.0 == base).map_or(4, |entry| entry.2);
-        let method = match (tier <= 3 && base == p.item, p.upgrade) {
+        let method = if crate::potions::name(&p.item).is_some() {"Potion · 120s"} else {match (tier <= 3 && base == p.item, p.upgrade) {
             (true, false) => "Component",
             (true, true) => "Component upgrade",
             (false, false) => "Equipment",
             (false, true) => "Equipment upgrade",
-        };
+        }};
         let location = if p.field { " · In field" } else { "" };
         let bg = if index % 2 == 0 { "1c222dff" } else { "191e28ff" };
         let _ = write!(layout, r#" #row{index}:color {{ x:16px;y:{y}px;width:1088px;height:39px;color:#{bg};ignore_event:true;rounding:Uniform{{rounding:6;}} }}"#);

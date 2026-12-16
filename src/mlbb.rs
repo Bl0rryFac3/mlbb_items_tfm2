@@ -208,17 +208,26 @@ pub fn make(key: &str, upgraded: bool, config: Option<&crate::config::ItemConfig
         instance: rules::Instance::default(),
     }
 }
+// The host's main class is independent of lane and basic attack reach.
+// Unknown classes retain the unpenalized value.
+fn role_divisor(key: &str, class: Option<crate::champion_traits::Class>) -> usize {
+    use crate::champion_traits::Class::*;
+    match (key, class) {
+        ("war_axe", Some(Range | Magician | Util))
+        | ("thunder_belt", Some(Range | Magician | Assassin))
+        | ("rose_gold_meteor", Some(Range | Magician | Assassin | Tank | Util)) => 2,
+        _ => 1,
+    }
+}
+
+fn class_of(ctx: &StableSim<'_>, id: usize) -> Option<crate::champion_traits::Class> {
+    ctx.get_entity(id).and_then(|e| e.name())
+        .and_then(|name| crate::champion_traits::traits(&name)).and_then(|t| t.class)
+}
+
 impl MlbbItem {
-    fn bonus_equipment_hp(ctx: &StableSim<'_>, id: usize) -> usize {
-        rules::inventory(ctx, id).iter().map(|key| {
-            if let Some(hp) = crate::patches::live::shown_flat(key, "hp") {
-                return hp.max(0) as usize;
-            }
-            let base = rules::base(key);
-            let hp = specs().iter().find(|spec| spec.key == base)
-                .and_then(|spec| spec.stats.get("hp")).copied().unwrap_or(0).max(0);
-            (hp as f64 * if key == base { 1. } else { 1.35 }).round() as usize
-        }).sum()
+    pub(crate) fn bonus_equipment_hp(ctx: &StableSim<'_>, id: usize) -> usize {
+        crate::patches::live::equipment_flat(ctx, &rules::inventory(ctx, id), "hp")
     }
 
     fn update_classic_clock(&mut self, ctx: &mut StableSim<'_>, id: usize, preset: Preset) {
@@ -418,7 +427,11 @@ impl MlbbItem {
         });
     }
 
+    fn uses_runner(&self, ctx: &StableSim<'_>) -> bool {
+        self.spec.key != "rapid_boots" || !crate::shop_mode::rules(crate::role_gear::simulation_seed(ctx)).modern_boots
+    }
     fn update_runner(&self, ctx: &mut StableSim<'_>, id: usize) {
+        if !self.uses_runner(ctx) { return; }
         const NAME: &str = "mlbb_shared_runner";
         let wait = ticks(self.tune("out_of_combat", 5.));
         if ctx.tick().saturating_sub(self.last_attack.max(self.last_damage)) > wait {
@@ -431,6 +444,7 @@ impl MlbbItem {
     }
 
     fn end_runner(&self, ctx: &mut StableSim<'_>, id: usize) {
+        if !self.uses_runner(ctx) { return; }
         let wait = ticks(self.tune("out_of_combat", 5.));
         if ctx.tick().saturating_sub(self.last_attack.max(self.last_damage)) > wait {
             ctx.entity_remove_buff(id, "mlbb_shared_runner");
@@ -673,7 +687,7 @@ impl StableItem for MlbbItem {
         let mut out = Vec::new();
         if matches!(
             self.spec.key.as_str(),
-            "sea_halberd" | "glowing_wand" | "dominance_ice" | "deadly_blade" | "evil_hunter"
+            "sea_halberd" | "glowing_wand" | "necklace_of_durance" | "dominance_ice" | "deadly_blade" | "evil_hunter"
         ) {
             out.push(ItemTagV1::HealReduce);
         }
@@ -753,6 +767,14 @@ impl StableItem for MlbbItem {
         if !self.owns_effects(ctx, caster) {
             return;
         }
+        // TFM2 0.8.0 exposes typed attacks on the item, not the legacy landing event.
+        if *damage>0 && !crate::tactics::heal_shield::landing_installed()
+            && matches!(at,AttackTypeV1::BaseAttack | AttackTypeV1::Skill) {
+            if self.spec.key=="boots" || crate::role_gear::is_completed_boot(&self.spec.key) {
+                crate::role_gear::sdk_hit(ctx,caster,target,*damage,false);
+            }
+            rules::sdk_sustain(ctx,caster,target,&self.spec.key,at,*damage);
+        }
         // Typed item damage can drive non-recursive passives. Exclude producers
         // that would requeue their own payload; true item procs cannot echo War Axe.
         if at == AttackTypeV1::Item
@@ -760,6 +782,7 @@ impl StableItem for MlbbItem {
                 self.spec.key.as_str(),
                 "sea_halberd"
                     | "glowing_wand"
+                    | "necklace_of_durance"
                     | "genius_wand"
                     | "clock_of_destiny"
                     | "concentrated_energy"
@@ -771,9 +794,9 @@ impl StableItem for MlbbItem {
         {
             return;
         }
-        let Some((hp, max, champ, tower, ts)) = ctx.get_entity(target).map(|e| {
+        let Some((hp, max, champ, tower)) = ctx.get_entity(target).map(|e| {
             let (h, m) = e.hp();
-            (h, m, e.is_champion(), e.is_tower(), e.stat())
+            (h, m, e.is_champion(), e.is_tower())
         }) else {
             return;
         };
@@ -811,6 +834,16 @@ impl StableItem for MlbbItem {
         let mut physical = 0;
         let mut magic = 0;
         let mut fixed = 0;
+        // Only the winning family member can spend this cast. Consume the other
+        // arm too, so selling the winner cannot resurrect the same skill cast.
+        if basic && self.armed >= now && self.armed != 0
+            && matches!(self.spec.key.as_str(), "starlium_scythe" | "calamity_reaper")
+            && (!rules::active(ctx, caster, &self.key(), "calamity")
+                || now < self.ready
+                || !rules::claim_cooldown(ctx, caster, "calamity", ticks(self.tune("cooldown", 1.5))))
+        {
+            self.armed = 0;
+        }
         match self.spec.key.as_str() {
             "raptor_machete" if basic && crate::role_gear::jungle_item_active(ctx,caster,&self.key()) => {
                 if now>=self.ready {
@@ -869,9 +902,7 @@ impl StableItem for MlbbItem {
                     self.power(self.tune("heal_base", 10.) + self.tune("heal_per_level", 4.) * level as f64) * repeats * if champ { 2 } else { 1 } / 2,
                 );
             }
-            "azure_blade" if basic && self.armed >= now && self.armed > 0 && now >= self.ready
-                    && (self.spec.key != "starlium_scythe"
-                        || rules::active(ctx, caster, &self.key(), "calamity")) => {
+            "azure_blade" if basic && self.armed >= now && self.armed > 0 && now >= self.ready => {
                 self.armed = 0;
                 self.start_cooldown(ctx, caster, self.tune("cooldown", 1.5));
                 fixed = self.power(self.tune("base_damage", 18.));
@@ -902,7 +933,7 @@ impl StableItem for MlbbItem {
             }
             "calamity_reaper"
                 if basic && self.armed >= now && self.armed > 0
-                    && now >= self.ready && rules::active(ctx, caster, &self.key(), "calamity") =>
+                    && now >= self.ready =>
             {
                 self.armed = 0;
                 self.start_cooldown(ctx, caster, self.tune("cooldown", 1.5));
@@ -982,7 +1013,7 @@ impl StableItem for MlbbItem {
                     self.tune("lifebane_time", 1.5),
                 );
             }
-            "sea_halberd" | "glowing_wand" => {
+            "sea_halberd" | "glowing_wand" | "necklace_of_durance" => {
                 self.buff(
                     ctx,
                     target,
@@ -993,7 +1024,15 @@ impl StableItem for MlbbItem {
                     },
                     self.tune("lifebane_time", 3.),
                 );
-                if self.spec.key == "sea_halberd" && ts.hp > cs.hp {
+                if self.spec.key == "sea_halberd" && champ
+                    && Self::bonus_equipment_hp(ctx, target) > Self::bonus_equipment_hp(ctx, caster)
+                {
+                    if ctx.sim_origin().unwrap_or_default().kind == 2 {
+                        crate::purchase_timeline::trace(|| format!(
+                            "punish seed={} tick={now} unit={caster} target={target} extra={} vs={}",
+                            ctx.seed(), Self::bonus_equipment_hp(ctx, caster), Self::bonus_equipment_hp(ctx, target)
+                        ));
+                    }
                     *damage += *damage * self.tune("damage_bonus", 8.) as usize / 100;
                 }
                 if self.spec.key == "glowing_wand"
@@ -1006,22 +1045,29 @@ impl StableItem for MlbbItem {
                 }
             }
             "war_axe" => {
+                let divisor = role_divisor("war_axe", class_of(ctx, caster));
                 let cap = self.tune("stack_cap", 6.) as usize;
                 let duration = self.tune("stack_time", 4.);
                 self.combo.gain(now, 1, cap, ticks(duration), ticks(1.));
                 let n = self.combo.count(now);
+                if n == cap && basic && ctx.sim_origin().unwrap_or_default().kind == 2 {
+                    crate::purchase_timeline::trace(|| format!(
+                        "war axe seed={} tick={now} unit={caster} class={:?} divisor={divisor} stacks={n}",
+                        ctx.seed(), class_of(ctx, caster)
+                    ));
+                }
                 self.buff(
                     ctx,
                     caster,
                     "fighting",
                     BuffV1 {
-                        attack: n as i32 * self.tune("attack_per_stack", 4.) as i32,
+                        attack: (n * self.tune("attack_per_stack", 4.) as usize / divisor) as i32,
                         ..Default::default()
                     },
                     duration,
                 );
                 if n == cap {
-                    fixed = self.power(event.raw as f64 * self.tune("true_damage", 10.) / 100.) * if basic { repeats } else { 1 };
+                    fixed = self.power(event.raw as f64 * self.tune("true_damage", 10.) / (100 * divisor) as f64) * if basic { repeats } else { 1 };
                 }
             }
             "windtalker" | "legacy_windtalker" if basic && rules::active(ctx, caster, &self.key(), "typhoon") => {
@@ -1416,7 +1462,8 @@ impl StableItem for MlbbItem {
                     ctx.entity_reduce_cooldown(entity, slot, ticks(self.tune("skill_reduction", 2.)));
                 }
             }
-            "wind_of_nature" => {
+            "wind_of_nature" if !rules::immortal_recovery_pending(ctx, entity)
+                && !rules::defensive_active_running(ctx, entity) => {
                 self.start_cooldown(ctx, entity, self.tune("cooldown", 90.));
                 let duration = if ctx
                     .get_entity(entity)
@@ -1429,6 +1476,9 @@ impl StableItem for MlbbItem {
                     self.tune("other_duration", 1.)
                 };
                 rules::note_protection(ctx, entity, "physical", ctx.tick() + ticks(duration));
+                crate::purchase_timeline::trace(|| format!(
+                    "wind chant seed={} tick={} unit={entity} ticks={}", ctx.seed(), ctx.tick(), ticks(duration)
+                ));
                 self.buff(ctx, entity, "wind_chant", BuffV1::default(), duration);
             }
             "chastise_pauldron" => {
@@ -1540,6 +1590,13 @@ impl StableItem for MlbbItem {
                 }
             }
         }
+        // First observation establishes the purchase level. No free heal on buy or upgrade.
+        if self.spec.key == "necklace_of_durance" {
+            if hp > 0 && self.count != 0 && level > self.count {
+                self.recoveries.push((now + ticks(0.5), 4, max / 20, ticks(0.5)));
+            }
+            self.count = level;
+        }
         // Progress recovery independently of the half-second aura update gate.
         if hp == 0 {
             self.recoveries.clear();
@@ -1579,6 +1636,12 @@ impl StableItem for MlbbItem {
         for (target, amount) in std::mem::take(&mut self.true_hits) {
             if ctx.get_entity(target).is_some_and(|e| e.is_alive()) {
                 if matches!(self.spec.key.as_str(), "endless_battle" | "starlium_scythe" | "calamity_reaper") {
+                    if ctx.sim_origin().unwrap_or_default().kind == 2 {
+                        crate::purchase_timeline::trace(|| format!(
+                            "spellblade seed={} tick={now} unit={id} target={target} key={} amount={amount} owner={:?}",
+                            ctx.seed(), self.key(), rules::selected(&rules::inventory(ctx, id), "calamity")
+                        ));
+                    }
                     visuals::play(ctx, "mlbb_arcane_weapon_hit", id, target);
                 }
                 ctx.deal_damage_typed(id, target, amount, DamageTypeV1::Fixed, AttackTypeV1::Item);
@@ -1604,7 +1667,7 @@ impl StableItem for MlbbItem {
             && now.saturating_sub(self.last_damage) > ticks(5.)
         {
             self.stacks = 0;
-            self.count = 0;
+            if self.spec.key != "necklace_of_durance" { self.count = 0; }
         }
         // Detect action cooldown starts. This covers attacks that miss and ally-targeted casts.
         if let Some((_, a, b, u)) = ctx.get_player(player).and_then(|p| p.cooldowns()) {
@@ -1639,6 +1702,7 @@ impl StableItem for MlbbItem {
         }
         if self.spec.key == "winter_crown"
             && !rules::immortal_recovery_pending(ctx,id)
+            && !rules::defensive_active_running(ctx,id)
             && hp * 100 <= max * self.tune("threshold", 30.) as usize
             && targetable
             && now >= self.ready
@@ -1667,11 +1731,13 @@ impl StableItem for MlbbItem {
         }
         if self.spec.key == "golden_staff" {
             let keys = rules::inventory(ctx, id);
-            let gear = keys
-                .iter()
-                .filter_map(|k| specs().iter().find(|s| s.key == rules::base(k)))
-                .map(|s| s.stats.get("crit_chance").copied().unwrap_or(0).max(0) as usize)
-                .sum::<usize>();
+            let gear = crate::patches::live::equipment_flat(ctx, &keys, "crit_chance");
+            if now % 600 == 0 && ctx.sim_origin().unwrap_or_default().kind == 2 {
+                crate::purchase_timeline::trace(|| format!(
+                    "conversion seed={} tick={now} unit={id} gear={gear} crit={} keys={keys:?}",
+                    ctx.seed(), stat.crit_chance
+                ));
+            }
             let baseline = *self
                 .converted_base_crit
                 .get_or_insert(stat.crit_chance.saturating_sub(gear));
@@ -1719,7 +1785,7 @@ impl StableItem for MlbbItem {
                 .count()
                 .max(1) as i32;
             let profile = crate::shop_mode::profile(crate::role_gear::simulation_seed(ctx));
-            let per_copy = crate::original::value(profile, &self.spec.key, "adaptive_force", i64::from(*force)) as i32;
+            let per_copy = crate::original::value(profile, &self.key(), "adaptive_force", i64::from(*force)) as i32;
             let force = per_copy * copies;
             self.buff(
                 ctx,
@@ -1762,7 +1828,9 @@ impl StableItem for MlbbItem {
                 );
             }
             "rose_gold_meteor" => {
-                let n = (stat.attack / 4).min(self.tune("resist_cap", 35.) as usize) as i32;
+                let attack = crate::patches::live::equipment_flat(ctx, &rules::inventory(ctx, id), "attack");
+                let n = ((attack / 4).min(self.tune("resist_cap", 35.) as usize)
+                    / role_divisor("rose_gold_meteor", class_of(ctx, id))) as i32;
                 self.buff(
                     ctx,
                     id,
@@ -1786,17 +1854,13 @@ impl StableItem for MlbbItem {
                 },
                 1.,
             ),
-            "thunder_belt" if preset == Preset::Default => self.buff(
-                ctx,
-                id,
-                "permanent",
-                BuffV1 {
-                    defence: self.permanent as i32,
-                    magic_resistance: self.permanent as i32,
-                    ..Default::default()
-                },
-                1.,
-            ),
+            "thunder_belt" if preset == Preset::Default => {
+                // Keep all hits in the counter. Odd half stacks carry forward.
+                let bonus = (self.permanent / role_divisor("thunder_belt", class_of(ctx, id))) as i32;
+                self.buff(ctx, id, "permanent", BuffV1 {
+                    defence: bonus, magic_resistance: bonus, ..Default::default()
+                }, 1.);
+            }
             "rapid_boots" | "ancient_ghostatue" if hp > 0 => self.update_runner(ctx, id),
             "spirit_wheel" | "soul_scroll" if hp > 0 && self.permanent > 0
                 && rules::active(ctx, id, &self.key(), crate::legacy_gear::SOUL_LINE) =>
@@ -1942,6 +2006,10 @@ impl StableItem for MlbbItem {
         if !self.owns_effects(ctx, entity) {
             return;
         }
+        if !crate::tactics::heal_shield::landing_installed()
+            && (self.spec.key=="boots" || crate::role_gear::is_completed_boot(&self.spec.key)) {
+            crate::role_gear::sdk_hit(ctx,entity,victim,0,true);
+        }
         if !ctx.get_entity(victim).is_some_and(|e| e.is_champion()) {
             return;
         }
@@ -2055,6 +2123,7 @@ impl StableMatchHook for MatchHooks {
         rules::recover_sustain(sim);
         rules::note_inventory(sim);
         crate::role_gear::tick(sim);
+        crate::swaps::settle(sim);
         crate::purchase_timeline::tick(sim);
         crate::match_builds::on_match_tick(sim);
         crate::item_spend::on_match_tick(sim);
@@ -2102,13 +2171,30 @@ mod tests {
         assert_eq!(specs().iter().filter(|s| s.tier == 2).count(), 6);
         assert_eq!(
             specs().iter().filter(|s| s.mythical && !s.legacy).count(),
-            60
+            61
         );
         assert!(!is_final_key("mythical_twilight_armor"));
         assert!(is_final_key("mythical_legacy_windtalker"));
         assert!(is_final_key("mythical_bloodlust_axe"));
         assert!(!is_final_key("deadly_blade"));
     }
+    #[test]
+    fn retired_gear_retains_save_and_recipe_keys_but_cannot_be_planned() {
+        for spec in specs().iter().filter(|s| s.legacy) {
+            for upgraded in [false, true] {
+                if upgraded && !spec.mythical { continue; }
+                let key = if upgraded { format!("mythical_{}", spec.key) } else { spec.key.clone() };
+                assert!(catalog_recipe(&key).is_some());
+                assert!(!active_key(&key));
+                assert!(!is_final_key(&key));
+                assert!(crate::build_config::resolve_key(&key, &|_| Some(0)).is_none());
+            }
+        }
+        assert_eq!(catalog_recipe("mythical_twilight_armor").unwrap().0, ["twilight_armor"]);
+        assert_eq!(make("twilight_armor", false, None).tier(), 3);
+        assert_eq!(make("twilight_armor", true, None).tier(), 4);
+    }
+
     #[test]
     fn finished_and_boot_tiers_are_explicit() {
         assert_eq!(make("winter_crown", false, None).tier(), 3);
@@ -2135,7 +2221,7 @@ mod tests {
             );
             assert!(myth.power(100.) > base.power(100.));
         }
-        assert_eq!(count, 61);
+        assert_eq!(count, 62);
     }
     #[test]
     fn recipe_routes_are_unique_and_resolve() {
@@ -2162,7 +2248,7 @@ mod tests {
                 assert!(keys.contains(next));
             }
         }
-        assert_eq!(keys.len(), 183);
+        assert_eq!(keys.len(), 185);
     }
     #[test]
     fn radiant_armor_is_not_an_upgrade_prefix() {
@@ -2311,4 +2397,11 @@ mod stack_icon_tests {
 
 pub(crate) fn statistics_final_keys()->std::collections::BTreeSet<String>{
  specs().iter().filter(|s|!s.legacy&&s.tier==3).flat_map(|s|std::iter::once(s.key.clone()).chain(s.mythical.then(||format!("mythical_{}",s.key)))).collect()
+}
+
+pub(crate) fn adaptive_value(key: &str) -> Option<i64> {
+    static VALUES: std::sync::OnceLock<std::collections::HashMap<&'static str,i64>> = std::sync::OnceLock::new();
+    VALUES.get_or_init(|| specs().iter().filter_map(|s| {
+        Some((s.key.as_str(), i64::from(*s.stats.get("adaptive_force")?)))
+    }).collect()).get(key).copied()
 }

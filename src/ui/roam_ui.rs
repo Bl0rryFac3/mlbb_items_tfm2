@@ -175,7 +175,7 @@ fn plain(text: &str) -> String {
 pub(super) fn context_option(base: &str, status: Option<&RoamStatus>, tick: usize) -> String {
     // Drop the shared catalogue note or last frame's contextual block, retaining
     // the boot's own stats/passive prefix. This is idempotent across hover frames.
-    let prefix = base
+    let mut prefix = base
         .lines()
         .take_while(|l| {
             let line = plain(l);
@@ -184,6 +184,13 @@ pub(super) fn context_option(base: &str, status: Option<&RoamStatus>, tick: usiz
         })
         .collect::<Vec<_>>()
         .join("\n");
+    // The shared note can precede a penetration line on Arcane Boots.
+    if !prefix.contains("Magic Penetration") {
+        if let Some(pen)=base.lines().find(|l|l.contains("Magic Penetration")) {
+            if !prefix.is_empty() {prefix.push('\n');}
+            prefix.push_str(pen);
+        }
+    }
     let effect = status
         .map(|s| {
             s.retribution.map_or_else(|| role_gear::selected_roam_description(s, tick), |retribution| {
@@ -241,13 +248,42 @@ fn sync_badges(ctx: &mut StableClient<'_>) {
     }
     let seed = match_builds::shown_seed();
     let tick = item_counts::shown_tick(ctx);
+    let mut paths = Vec::new();
+    if let (Some(seed),Some(tick))=(seed,tick) {
+        for (view,host) in item_spend::ROW_HOSTS {
+            if ctx.ui_visible(view)!=Some(true) {continue}
+            let rows=ctx.ui_child_names(host);
+            for (place,row) in rows.iter().enumerate() {
+                let Some(lane)=item_spend::row_lane(&rows,place) else {continue};
+                for (side,half) in item_spend::HALVES.iter().enumerate() {
+                    let Some((key,seconds))=crate::potions::shown(seed,side*5+lane,tick) else {continue};
+                    let nodes=item_spend::slot_nodes(ctx,&format!("{host}.{row}.{half}.items"));
+                    let Some(parent)=nodes.get(5) else {continue};
+                    let path=format!("{parent}.mlbb_potion");
+                    if !ctx.ui_exists(&path) {
+                        let src=format!(r##"mlbb_potion:color {{
+                            palette:false;ignore_event:true;anchor_x:1;pivot_x:1;anchor_y:1;pivot_y:1;
+                            width:36px;height:14px;color:#141722ed;
+                            #flask:image {{ignore_event:true;width:14px;height:14px;
+                                source:"asset/mlbb_items/aseprite_resources/ingame/item_icons_640X640";rect_tag:"{key}";}}
+                            #time:label {{@"asset/base/style/main#label";x:14px;width:21px;height:14px;size:11;
+                                fit_width:true;align_y:Center;color:#fff6bcff;ignore_event:true;}}
+                        }}"##);
+                        if !ctx.ui_spawn_source(parent,&src) {continue}
+                    }
+                    ctx.ui_set_properties(&format!("{path}.flask"),&format!("rect_tag: \"{key}\";"));
+                    ctx.ui_set_text(&format!("{path}.time"),&format!("{seconds}s"));
+                    paths.push(path);
+                }
+            }
+        }
+    }
     let mut wanted = grid_targets(ctx, seed, tick);
     wanted.extend(
         match_builds::planned_boot_badges(ctx)
             .into_iter()
             .map(|(path, badge)| (path, badge, 13)),
     );
-    let mut paths = Vec::new();
     for (host, badge, size) in wanted {
         if let Some(path) = ensure_badge(ctx, &host, badge, size) {
             paths.push(path);
@@ -363,7 +399,7 @@ mod tests {
             boot_slots: vec![(0, "magic_shoes".into())],
             alive: true,
             earned: 192,
-            unlock: 192,
+            unlock: 192, modern: false, force: 0,
             full_power: 480,
             ready_at: 0,
             concealed_until: 0,

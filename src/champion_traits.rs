@@ -88,6 +88,8 @@ pub(crate) struct ChampionTraits {
     // `sustains` for the Vampire, wider for a Bard); `None` when only the tags
     // are known.
     pub aids: Option<bool>,
+    // Flask needs a real heal or shield. A generic ally buff cannot trigger it.
+    pub flask_aid: bool,
     // Tagged `CC`: its kit slows, stuns or otherwise holds enemies.
     pub cc: bool,
     // What its abilities immobilize with, which is narrower than `cc`. `None`
@@ -117,6 +119,7 @@ impl ChampionTraits {
             tank: flags & TANK != 0 || class == Some(Class::Tank),
             sustains: flags & (HEAL | SHIELD) != 0,
             aids,
+            flask_aid: aids == Some(true) && flags & (HEAL | SHIELD) != 0,
             cc: flags & CC != 0,
             immobilize,
             ranged: ranged_of(attack_range, flags & RANGE != 0, flags & MELEE != 0, class),
@@ -555,17 +558,34 @@ const AID_EFFECTS: [&str; 4] = ["Heal", "Shield", "AddBuff", "AddStatScaledBuff"
 // buffs someone other than its caster: one of [`AID_EFFECTS`] not marked for
 // the caster (`heal_type` or `target` of `Caster`).
 fn shows_aid(kit: &serde_json::Value) -> bool {
+    has_recipient_effect(kit, &AID_EFFECTS)
+}
+
+fn has_recipient_effect(kit: &serde_json::Value, types: &[&str]) -> bool {
     match kit {
         serde_json::Value::Object(fields) => {
             let effect = fields.get("type").and_then(serde_json::Value::as_str);
             let own = ["heal_type", "target"].iter().any(|name| {
-                fields.get(*name).and_then(serde_json::Value::as_str) == Some("Caster")
+                fields.get(*name).and_then(serde_json::Value::as_str)
+                    .is_some_and(|target| matches!(target, "Caster" | "AllyOnlySelf" | "Self"))
             });
-            (effect.is_some_and(|effect| AID_EFFECTS.contains(&effect)) && !own)
-                || fields.values().any(shows_aid)
+            (effect.is_some_and(|effect| types.contains(&effect)) && !own)
+                || fields.values().any(|part| has_recipient_effect(part, types))
         }
-        serde_json::Value::Array(items) => items.iter().any(shows_aid),
+        serde_json::Value::Array(items) => items.iter().any(|part| has_recipient_effect(part, types)),
         _ => false,
+    }
+}
+
+#[test]
+fn rc6_ally_aid_separates_buffs_and_self_casts_from_flask_triggers() {
+    use serde_json::json;
+    for (effect, target, expected) in [
+        ("AddBuff", "Ally", false), ("Shield", "Caster", false),
+        ("Heal", "AllyOnlySelf", false), ("Heal", "Ally", true), ("Shield", "Ally", true),
+    ] {
+        let skill = json!({"casting_target":"Ally","effects":[{"type":effect,"target":target}]});
+        assert_eq!(aims_at_allies(&skill) && has_recipient_effect(&skill, &["Heal","Shield"]), expected);
     }
 }
 
@@ -679,13 +699,16 @@ fn read_champion(path: &Path) -> Option<(String, ChampionTraits)> {
         .filter_map(|part| file.rest.get(*part))
         .any(|part| aims_at_allies(part) && shows_aid(part));
     let aids = (aids || !native).then_some(aids);
-    let traits = ChampionTraits::from_flags(
+    let mut traits = ChampionTraits::from_flags(
         flags,
         Class::from_name(&file.category),
         attack_range,
         immobilize,
         aids,
     );
+    traits.flask_aid = ["skill", "skill2", "ultimate", "ult", "passive"].iter()
+        .filter_map(|part| file.rest.get(*part))
+        .any(|part| aims_at_allies(part) && has_recipient_effect(part, &["Heal", "Shield"]));
     Some((file.id, traits))
 }
 
@@ -844,6 +867,7 @@ pub(crate) fn learn(ctx: &StableClient<'_>) {
                     // The brief lacks immobilizes, ally aid and attack reach,
                     // so the fallbacks' answers stand.
                     aids: fallback(&key).and_then(|known| known.aids),
+                    flask_aid: fallback(&key).is_some_and(|known| known.flask_aid),
                     immobilize: fallback(&key).and_then(|known| known.immobilize),
                     ranged: fallback(&key).and_then(|known| known.ranged).or_else(|| {
                         let (range, melee) = (ChampionTagV1::Range, ChampionTagV1::Melee);

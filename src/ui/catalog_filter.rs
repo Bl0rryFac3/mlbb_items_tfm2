@@ -197,7 +197,9 @@ impl Detail {
             notes.push("Classic Jungle only");
         }
         if mode == crate::jungle_mode::Mode::Retribution && crate::smart_builds::is_boots(key) {
-            notes.push("Jungle · Boots enable neutral Retribution. Finish boots and earn 5 kills or assists to unlock Ice, Flame, or Bloody against heroes.");
+            notes.push(if crate::loadout::selected().modern_boots {
+                "Modern jungle · Boots enable Retribution. At 5 credits it can target heroes. At 15 it grants bonus stats."
+            } else { "Jungle · Boots enable neutral Retribution. Finish boots and earn 5 kills or assists to unlock Ice, Flame, or Bloody against heroes." });
         }
         if !notes.is_empty() {
             effect = format!("{}
@@ -226,6 +228,7 @@ struct RecipePane {
     cards: Vec<(String, String, String)>,
     filtered: Vec<String>,
     query: String,
+    grid: Option<SearchGrid>,
     header_before: Option<Vec<(String, bool)>>,
 }
 
@@ -369,6 +372,69 @@ fn selection(ctx: &StableClient<'_>, path: &str) -> Option<String> {
     crate::patches::text::texts().key_of_name(&label).map(str::to_owned)
 }
 
+// Item Info positions cards absolutely. Merely hiding the non-matches can
+// leave several empty screens above a result. Reuse the native hit targets,
+// remembering positions relative to the scrolling content, not the window.
+struct SearchGrid {
+    positions: Vec<(String, i32, i32)>,
+    headings: Vec<String>,
+    width: usize,
+    height: usize,
+    cell: (usize, usize),
+}
+
+fn result_position(width: usize, cell: (usize, usize), index: usize) -> (usize, usize) {
+    let columns = ((width + 8) / (cell.0 + 8)).max(1);
+    let left = (width + 8).saturating_sub(columns * (cell.0 + 8)) / 2;
+    (left + (index % columns) * (cell.0 + 8), (index / columns) * (cell.1 + 10))
+}
+
+fn result_label(count: usize) -> String {
+    match count {
+        0 => "No items found".to_owned(),
+        1 => "1 item".to_owned(),
+        n => format!("{n} items"),
+    }
+}
+
+impl SearchGrid {
+    fn read(ctx: &StableClient<'_>, contents: &str, cards: &[(String,String,String)]) -> Option<Self> {
+        let (left, top, width, height) = ctx.ui_node_rect(contents)?;
+        let mut positions = Vec::with_capacity(cards.len());
+        let mut cell = (0, 0);
+        for (path, _, _) in cards {
+            let (x, y, w, h) = ctx.ui_node_rect(path)?;
+            if w < 1.0 || h < 1.0 || w > width { return None; }
+            positions.push((path.clone(), (x-left).round() as i32, (y-top).round() as i32));
+            cell = (cell.0.max(w.ceil() as usize), cell.1.max(h.ceil() as usize));
+        }
+        if positions.is_empty() { return None; }
+        let headings = ctx.ui_child_names(contents).into_iter().filter(|child| {
+            matches!(child.as_str(), "band" | "corner") || child.starts_with("head")
+                || child.starts_with("tier_row") || child.starts_with("link__")
+        }).map(|child| format!("{contents}.{child}"))
+          .filter(|path| ctx.ui_visible(path) == Some(true)).collect();
+        Some(Self { positions, headings, width: width as usize, height: height as usize, cell })
+    }
+
+    fn restore(self, ctx: &mut StableClient<'_>, contents: &str) {
+        ctx.ui_set_properties(contents, &format!("height:{}px;", self.height));
+        for (path, x, y) in self.positions {
+            ctx.ui_set_properties(&path, &format!("x:{x}px; y:{y}px;"));
+            ctx.ui_set_visible(&path, true);
+        }
+        for path in self.headings { ctx.ui_set_visible(&path, true); }
+    }
+}
+
+fn clear_search(ctx: &mut StableClient<'_>) {
+    let Some(event) = ctx.ui_current_event() else { return };
+    if !matches!(event.kind, Some(UiEventKindV1::Click) | None) { return; }
+    if let Some(bar) = event.path.strip_suffix(".clear") {
+        ctx.ui_set_text_edit_text(&format!("{bar}.query"), "");
+    }
+}
+
 fn prepare_search(ctx: &mut StableClient<'_>, contents: &str) -> Option<String> {
     let data = contents.strip_suffix(".item_list.contents")?;
     let bar = format!("{data}.{SEARCH_BAR}");
@@ -376,12 +442,15 @@ fn prepare_search(ctx: &mut StableClient<'_>, contents: &str) -> Option<String> 
         let parent = ctx.ui_node_rect(data)?;
         let path = format!("{data}.item_list");
         let (x, y, width, height) = ctx.ui_node_rect(&path)?;
-        if width < 250.0 || height < 160.0 {
+        if width < 520.0 || height < 160.0 {
             return None;
         }
         let x = (x - parent.0).max(0.0);
         let y = (y - parent.1).max(0.0);
-        let input_width = width - 137.0;
+        let input_width = width - 427.0;
+        let count_x = width - 421.0;
+        let clear_x = width - 247.0;
+        let clear_style = super::button_text("Clear", 14, false);
         let button_x = width - 127.0;
         let style = super::button_text("Legacy", 14, false);
         let source = format!(r#"{SEARCH_BAR}:empty {{
@@ -391,6 +460,15 @@ fn prepare_search(ctx: &mut StableClient<'_>, contents: &str) -> Option<String> 
                 width:{input_width:.0}px; height:34px; size:15; align_y:Center;
                 padding:{{ left:12px; right:10px; top:4px; bottom:4px; }}
                 placeholder:"Search items"; max_length:70;
+            }}
+            #count:label {{
+                @"asset/base/style/main#label";
+                x:{count_x:.0}px; width:168px; height:34px; size:16;
+                align_y:Center; align_x:Center; ignore_event:true; text:"";
+            }}
+            #clear:color_icon_button {{
+                @"asset/base/style/main#tertiary_button";
+                x:{clear_x:.0}px; width:110px; height:34px; visible:false; {clear_style}
             }}
             #legacy:color_icon_button {{
                 @"asset/base/style/main#tertiary_button";
@@ -402,6 +480,7 @@ fn prepare_search(ctx: &mut StableClient<'_>, contents: &str) -> Option<String> 
         }
         ctx.ui_set_properties(&path, &format!("y:{:.0}px; height:{:.0}px;", y + 44.0, height - 44.0));
         ctx.ui_register_path_events(&format!("{bar}.legacy"), legacy_filter);
+        ctx.ui_register_path_events(&format!("{bar}.clear"), clear_search);
     }
     Some(bar)
 }
@@ -422,6 +501,9 @@ impl RecipePane {
 
     fn filter_visible_catalog(&mut self, ctx: &mut StableClient<'_>, contents: &str, rescan: bool) {
         if !site_visible(ctx, contents) {
+            if let Some(grid) = self.grid.take() {
+                grid.restore(ctx, contents);
+            }
             self.card_count = None;
             return;
         }
@@ -446,6 +528,15 @@ impl RecipePane {
             }).collect();
         }
         if query != self.query || rebuilt {
+            let active = !query.trim().is_empty();
+            if rebuilt || !active {
+                if let Some(grid) = self.grid.take() { grid.restore(ctx, contents); }
+            }
+            if active && self.grid.is_none() {
+                self.grid = SearchGrid::read(ctx, contents, &self.cards);
+            }
+            let mut matches = 0;
+            let mut bottom = 0;
             self.query = query;
             self.filtered.clear();
             for (path, key, name) in &self.cards {
@@ -453,7 +544,23 @@ impl RecipePane {
                 ctx.ui_set_visible(path, show);
                 if !show {
                     self.filtered.push(path.clone());
+                } else {
+                    if let Some(grid) = &self.grid {
+                        let (x, y) = result_position(grid.width, grid.cell, matches);
+                        ctx.ui_set_properties(path, &format!("x:{x}px; y:{y}px;"));
+                        bottom = y + grid.cell.1;
+                    }
+                    matches += 1;
                 }
+            }
+            if let Some(grid) = &self.grid {
+                self.filtered.extend(grid.headings.iter().cloned());
+                ctx.ui_set_properties(contents, &format!("height:{}px;", bottom.max(1)));
+            }
+            if let Some(bar) = search {
+                ctx.ui_set_visible(&format!("{bar}.clear"), active);
+                let label = result_label(matches);
+                ctx.ui_set_text(&format!("{bar}.count"), &label);
             }
         }
         for path in &self.filtered {
@@ -954,5 +1061,41 @@ mod recipe_lifecycle {
         sync(&mut ctx);
         assert!(!h.spawned_recipe_pane);
         assert!(native.iter().all(|node| h.visible[node]));
+    }
+}
+
+#[cfg(test)]
+mod search_tests {
+    use super::*;
+
+    #[test]
+    fn results_fit_native_area_and_wrap_without_overlap() {
+        for width in [520, 900, 1082, 1600] {
+            let mut previous = None;
+            for i in 0..185 {
+                let (x,y) = result_position(width,(138,142),i);
+                assert!(x + 138 <= width);
+                if let Some((last_x,last_y)) = previous {
+                    assert!(y >= last_y + 142 || (y == last_y && x >= last_x + 138));
+                }
+                previous = Some((x,y));
+            }
+        }
+    }
+
+    #[test]
+    fn first_two_wands_start_in_view() {
+        assert!(matches_item("genius_wand","Genius Wand","genius"));
+        assert!(matches_item("mythical_genius_wand","Mythical Genius Wand","GENIUS"));
+        assert!(!matches_item("magic_wand","Magic Wand","genius"));
+        assert_eq!(result_position(1082,(138,142),0).1,0);
+        assert_eq!(result_position(1082,(138,142),1).1,0);
+    }
+
+    #[test]
+    fn results_have_an_explicit_empty_state() {
+        assert_eq!(result_label(0), "No items found");
+        assert_eq!(result_label(1), "1 item");
+        assert_eq!(result_label(2), "2 items");
     }
 }

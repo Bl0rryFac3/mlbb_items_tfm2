@@ -7,13 +7,21 @@ spec=json.loads((R/'catalog/equipment.json').read_text());mechanics=json.loads((
 raw=json.loads((R/'catalog/arena-import.json').read_text());raw['mlbb_dagger']=raw['dagger']
 keys={s['key'] for s in spec}|{'mythical_'+s['key'] for s in spec if s['mythical']}
 meta=json.loads((R/'mod.mod_info').read_text())
-expected = 183
-pairs = 61
+expected = 185
+pairs = 62
 body = (R/'src/mlbb_registration.rs').read_text()
 order = re.findall(r'let key = "([^"]+)";', body)
 frozen = json.loads((R/'catalog/rc22_registry_order.json').read_text())
 assert len(spec)==expected-pairs and len(order)==len(keys)==expected
 assert order[:len(frozen)]==frozen and set(order)==keys
+# A compatibility registration is not permission to offer an item in builds.
+# Check every generated block, including both tiers of retired equipment.
+blocks = body.split('{ let key = "')[1:]
+assert len(blocks) == len(order)
+ungated = [key for key, block in zip(order, blocks)
+            if [line.strip() for line in block.splitlines() if 'note_final_item(' in line]
+            != ['if is_final_key(key) { crate::strategy_ui::note_final_item(key); }']]
+assert not ungated, f'Final item registration bypasses the catalog for {ungated}'
 assert order[len(frozen):]==[
  'mythical_legacy_windtalker','mythical_bloodlust_axe',
  'calamity_reaper','mythical_calamity_reaper','scarlet_phantom','mythical_scarlet_phantom',
@@ -22,6 +30,7 @@ assert order[len(frozen):]==[
  'great_sword','wild_sword','spirit_wheel','soul_scroll','mythical_soul_scroll',
  'ancient_ghostatue','mythical_ancient_ghostatue','wizard_boots','boots_of_tranquility',
  'disaster_truncheon','mythical_disaster_truncheon','iron_mask','courage_bulwark','evil_hunter',
+ 'necklace_of_durance','mythical_necklace_of_durance',
 ]
 by_key = {item['key']:item for item in spec}
 forges = json.loads((R/'catalog/forged_components.json').read_text())
@@ -61,7 +70,7 @@ for locale,entries in texts.items():
  assert entries['mythical_radiant_armor']['name']=='Mythical Radiant Armor'
 for locale,entries in ui.items():assert entries['builds']['item_rules_all']=='All Mythicals'
 D=R/'aseprite_resources/ingame';frames=json.loads((D/'item_icons_640X640#data.sprite_sheet').read_text())['images'];im=Image.open(D/'item_icons_640X640#sheet.png')
-assert len(frames)==expected+30 and im.size==(1280,1280) and im.mode=='RGBA'
+assert len(frames)==expected+33 and im.size==(1280,1280) and im.mode=='RGBA'
 assert keys<=frames.keys();rects=set()
 for k,r in frames.items():
  rect=tuple(round(r[c]*1280) for c in ['x','y','w','h']);assert rect not in rects;rects.add(rect)

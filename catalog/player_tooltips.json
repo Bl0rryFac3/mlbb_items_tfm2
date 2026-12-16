@@ -48,20 +48,20 @@
     "mythical": "Armor Buster: Grants 30% Physical Penetration, plus 1% for every 10 Armor the target has, up to an extra 30%. The base bonus does not stack with Malefic Gun’s Armor Buster."
   },
   "rose_gold_meteor": {
-    "base": "Grants Armor and Magic Resist equal to 25% of Attack, up to 35 each.\nLifeline: Taking damage while below 30% HP grants a 42 × level shield and 25% Movement Speed for 3s. Cooldown: 60s. Replaces Magic Blade’s Lifeline.\nLifesteal: Restore 10% of enemy HP damage dealt by direct basic hits.",
-    "mythical": "Grants Armor and Magic Resist equal to 25% of Attack, up to 35 each.\nLifeline: Taking damage while below 30% HP grants a 52.5 × level shield and 25% Movement Speed for 3s. Cooldown: 60s. Replaces Magic Blade’s Lifeline.\nLifesteal: Restore 10% of enemy HP damage dealt by direct basic hits."
+    "base": "Grants Armor and Magic Resist equal to 25% of Attack from equipment, up to 35 each. Non-Melee classes receive half this bonus.\nLifeline: Taking damage while below 30% HP grants a 42 × level shield and 25% Movement Speed for 3s. Cooldown: 60s. Replaces Magic Blade’s Lifeline.\nLifesteal: Restore 10% of enemy HP damage dealt by direct basic hits.",
+    "mythical": "Grants Armor and Magic Resist equal to 25% of Attack from equipment, up to 35 each. Non-Melee classes receive half this bonus.\nLifeline: Taking damage while below 30% HP grants a 52.5 × level shield and 25% Movement Speed for 3s. Cooldown: 60s. Replaces Magic Blade’s Lifeline.\nLifesteal: Restore 10% of enemy HP damage dealt by direct basic hits."
   },
   "sea_halberd": {
-    "base": "Lifebane: Damage reduces the target’s healing and new shields by 40% for 3s.\nDeals 8% more damage to enemies with higher maximum HP.",
-    "mythical": "Lifebane: Damage reduces the target’s healing and new shields by 40% for 3s.\nDeals 8% more damage to enemies with higher maximum HP."
+    "base": "Lifebane: Damage reduces the target’s healing and new shields by 40% for 3s.\nDeals 8% more damage to enemy heroes with more HP from equipment.",
+    "mythical": "Lifebane: Damage reduces the target’s healing and new shields by 40% for 3s.\nDeals 8% more damage to enemy heroes with more HP from equipment."
   },
   "war_axe": {
-    "base": "Fighting Spirit: Dealing damage grants 4 Attack for 4s, stacking up to 6 times. Stacks up to once per second. At full stacks, deals an extra 10% damage as true damage.\nHybrid Lifesteal: Restore 8% of enemy HP damage dealt by direct basic and skill hits.",
-    "mythical": "Fighting Spirit: Dealing damage grants 4 Attack for 4s, stacking up to 6 times. Stacks up to once per second. At full stacks, deals an extra 12.5% damage as true damage.\nHybrid Lifesteal: Restore 8% of enemy HP damage dealt by direct basic and skill hits."
+    "base": "Fighting Spirit: Dealing damage grants 4 Attack for 4s, stacking up to 6 times. Stacks up to once per second. At full stacks, deals an extra 10% damage as true damage. Range, Magician and Util classes gain half the Attack and extra true damage.\nHybrid Lifesteal: Restore 8% of enemy HP damage dealt by direct basic and skill hits.",
+    "mythical": "Fighting Spirit: Dealing damage grants 4 Attack for 4s, stacking up to 6 times. Stacks up to once per second. At full stacks, deals an extra 12.5% damage as true damage. Range, Magician and Util classes gain half the Attack and extra true damage.\nHybrid Lifesteal: Restore 8% of enemy HP damage dealt by direct basic and skill hits."
   },
   "wind_of_nature": {
-    "base": "Wind Chant: Taking damage while below 30% HP automatically grants physical damage immunity for 2s for Marksmen, or 1s for other classes. Cooldown: 90s.\nLifesteal: Restore 10% of enemy HP damage dealt by direct basic hits.",
-    "mythical": "Wind Chant: Taking damage while below 30% HP automatically grants physical damage immunity for 2s for Marksmen, or 1s for other classes. Cooldown: 90s.\nLifesteal: Restore 10% of enemy HP damage dealt by direct basic hits."
+    "base": "Wind Chant: Taking damage while below 30% HP automatically grants physical damage immunity for 2s for Marksmen, or 1s for other classes. Cooldown: 90s. Waits for Winter Crown stasis to end.\nLifesteal: Restore 10% of enemy HP damage dealt by direct basic hits.",
+    "mythical": "Wind Chant: Taking damage while below 30% HP automatically grants physical damage immunity for 2s for Marksmen, or 1s for other classes. Cooldown: 90s. Waits for Winter Crown stasis to end.\nLifesteal: Restore 10% of enemy HP damage dealt by direct basic hits."
   },
   "windtalker": {
     "base": "Typhoon: A basic attack deals 50 + 5 × level magic damage to up to 3 nearby enemies. Cooldown: 4s, reduced by 0.2s with each basic attack.",
@@ -149,8 +149,8 @@
     "mythical": "Resonate: Every 6s, a skill hit deals 106.25 + 106.25% Magic Power bonus magic damage to enemies near the target."
   },
   "starlium_scythe": {
-    "base": "Crisis: After an ability starts its cooldown, the next basic attack within 3s deals 30 + 60% Magic Power bonus true damage and slows by 15% for 1.5s. Cooldown: 1.5s. Shares its on-attack proc with Calamity Reaper.\nHybrid Lifesteal: Restore 8% of enemy HP damage dealt by direct basic and skill hits.",
-    "mythical": "Crisis: After an ability starts its cooldown, the next basic attack within 3s deals 37.5 + 75% Magic Power bonus true damage and slows by 15% for 1.5s. Cooldown: 1.5s. Shares its on-attack proc with Calamity Reaper.\nHybrid Lifesteal: Restore 8% of enemy HP damage dealt by direct basic and skill hits."
+    "base": "Crisis: After an ability starts its cooldown, the next basic attack within 3s deals 30 + 60% Magic Power bonus true damage and slows by 15% for 1.5s. Cooldown: 1.5s. Shares its on-attack proc with Calamity Reaper. The higher tier triggers first. Ties go to the earlier slot.\nHybrid Lifesteal: Restore 8% of enemy HP damage dealt by direct basic and skill hits.",
+    "mythical": "Crisis: After an ability starts its cooldown, the next basic attack within 3s deals 37.5 + 75% Magic Power bonus true damage and slows by 15% for 1.5s. Cooldown: 1.5s. Shares its on-attack proc with Calamity Reaper. The higher tier triggers first. Ties go to the earlier slot.\nHybrid Lifesteal: Restore 8% of enemy HP damage dealt by direct basic and skill hits."
   },
   "wishing_lantern": {
     "base": "Every 315 magic damage dealt to an enemy hero deals bonus magic damage to that hero equal to 8% of their current HP.",
@@ -231,8 +231,8 @@
     "mythical": "Holy Blessing: Taking magic damage grants 3–10 Magic Resist, based on level, for 5s, stacking up to 6 times. Gains a stack at most once every 0.4s."
   },
   "thunder_belt": {
-    "base": "Thunderbolt: Every 4s, a basic attack deals 18 + 35% of the holder’s combined Armor and Magic Resist as bonus true damage and slows by 90% for 0.3s. Hitting a hero permanently grants 1 Armor and Magic Resist.",
-    "mythical": "Thunderbolt: Every 4s, a basic attack deals 22.5 + 43.75% of the holder’s combined Armor and Magic Resist as bonus true damage and slows by 90% for 0.3s. Hitting a hero permanently grants 1 Armor and Magic Resist."
+    "base": "Thunderbolt: Every 4s, a basic attack deals 18 + 35% of the holder’s combined Armor and Magic Resist as bonus true damage and slows by 90% for 0.3s. Hitting a hero permanently grants 1 Armor and Magic Resist. Range, Magician and Assassin classes gain 1 of each per two hero hits instead.",
+    "mythical": "Thunderbolt: Every 4s, a basic attack deals 22.5 + 43.75% of the holder’s combined Armor and Magic Resist as bonus true damage and slows by 90% for 0.3s. Hitting a hero permanently grants 1 Armor and Magic Resist. Range, Magician and Assassin classes gain 1 of each per two hero hits instead."
   },
   "twilight_armor": {
     "base": "Hits above 175 damage restore (20% + 0.02% × maximum HP) of the excess as HP, up to 80%. Taking damage while below 30% HP restores 20% maximum HP. Cooldown: 60s.",
@@ -284,8 +284,8 @@
     "mythical": "Lethality: Executes enemy heroes left at 4% HP or less after a hit. Hero kills grant 10 stacks, up to 80. Each stack raises the threshold by 0.1%. Loses 30% of the stacks on death."
   },
   "winter_crown": {
-    "base": "Frozen: Automatically enter stasis for 2s while below 30% HP, becoming untargetable and immune to damage. Cooldown: 100s.",
-    "mythical": "Frozen: Automatically enter stasis for 2s while below 30% HP, becoming untargetable and immune to damage. Cooldown: 100s."
+    "base": "Frozen: Automatically enter stasis for 2s while below 30% HP, becoming untargetable and immune to damage. Cooldown: 100s. Waits for Wind Chant to end.",
+    "mythical": "Frozen: Automatically enter stasis for 2s while below 30% HP, becoming untargetable and immune to damage. Cooldown: 100s. Waits for Wind Chant to end."
   },
   "expert_gloves": {
     "base": ""
@@ -376,8 +376,8 @@
     "mythical": ""
   },
   "calamity_reaper": {
-    "base": "Calamity: After casting a skill, the next basic attack within 3s deals 75% Magic Power as bonus true damage and grants 10% Movement Speed for 1s. Cooldown: 1.5s. Shares the proc with Starlium Scythe.",
-    "mythical": "Calamity: After casting a skill, the next basic attack within 3s deals 93.75% Magic Power as bonus true damage and grants 10% Movement Speed for 1s. Cooldown: 1.5s. Shares the proc with Starlium Scythe."
+    "base": "Calamity: After casting a skill, the next basic attack within 3s deals 75% Magic Power as bonus true damage and grants 10% Movement Speed for 1s. Cooldown: 1.5s. Shares the proc with Starlium Scythe. The higher tier triggers first. Ties go to the earlier slot.",
+    "mythical": "Calamity: After casting a skill, the next basic attack within 3s deals 93.75% Magic Power as bonus true damage and grants 10% Movement Speed for 1s. Cooldown: 1.5s. Shares the proc with Starlium Scythe. The higher tier triggers first. Ties go to the earlier slot."
   },
   "scarlet_phantom": {
     "base": "Frenzy: Basic attack critical hits grant 30% Attack Speed and 5% Crit Chance for 2s. Shares Frenzy with Haas’ Claws.",
@@ -438,5 +438,9 @@
   "evil_hunter": {
     "base": "Lifebane: Basic hits on champions reduce healing and new shields by 40% for 2s. Shares Lifebane with other anti-heal items.\nBuster: Basic attacks deal 8% more damage to enemy towers.",
     "mythical": ""
+  },
+  "necklace_of_durance": {
+    "base": "Gift: On leveling up, recover 20% maximum HP over 2s.\nLifebane: Damage reduces healing and new shields by 40% for 3s. Does not stack with other Lifebane items.",
+    "mythical": "Gift: On leveling up, recover 20% maximum HP over 2s.\nLifebane: Damage reduces healing and new shields by 40% for 3s. Does not stack with other Lifebane items."
   }
 }

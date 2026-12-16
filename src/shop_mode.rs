@@ -527,7 +527,7 @@ pub(crate) fn begin(sim: &StableSim<'_>) {
         let policy = history.swaps.get(&seed).copied().unwrap_or_default();
         let rules = history.equipment.get(&seed).copied().unwrap_or_default();
         RULE_CACHE.with(|c| c.set(Some((REVISIONS.load(Ordering::Acquire), seed, rules))));
-        crate::swaps::begin(seed, policy, rules.boots);
+        crate::swaps::begin(seed, policy, rules.boots, rules.potions);
         if replay {
             crate::purchase_timeline::trace(|| format!(
                 "replay seed={seed} original opening={:?}", history.opening.get(&seed)
@@ -543,19 +543,21 @@ pub(crate) fn begin(sim: &StableSim<'_>) {
 
 // A replay never inherits the current career choice. A set recorded before
 // v1.12 or no longer in the bounded history always uses the old behavior.
-pub(crate) fn profile(seed: u64) -> loadout::Profile {
+pub(crate) fn profile(seed: u64) -> loadout::Profile { rules(seed).stats }
+
+pub(crate) fn rules(seed: u64) -> Rules {
     if seed == 0 || crate::multiplayer::active() { return Default::default(); }
     let rev = REVISIONS.load(Ordering::Acquire);
     RULE_CACHE.with(|c| {
         if let Some((epoch, id, rules)) = c.get() {
-            if epoch == rev && id == seed { return rules.stats; }
+            if epoch == rev && id == seed { return rules; }
         }
         let rules = SETS.lock().ok().and_then(|s| {
             let h = s.as_ref()?;
             h.modes.contains_key(&seed).then(|| h.equipment.get(&seed).copied().unwrap_or_default())
         });
         if let Some(r) = rules { c.set(Some((rev, seed, r))); }
-        rules.unwrap_or_default().stats
+        rules.unwrap_or_default()
     })
 }
 
@@ -663,4 +665,13 @@ mod tests {
 
 pub(crate) fn anywhere_flag() -> *const u8 {
     ANYWHERE.as_ptr().cast_const().cast()
+}
+
+#[cfg(test)]
+pub(crate) fn with_test_rules(seed:u64, rules:Rules, run:impl FnOnce()) {
+    RULE_CACHE.with(|c| {
+        let saved=c.replace(Some((REVISIONS.load(Ordering::Acquire), seed, rules)));
+        run();
+        c.set(saved);
+    })
 }

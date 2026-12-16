@@ -42,6 +42,9 @@ impl Default for Profile {
 pub(crate) struct Rules {
     pub boots: Boots,
     pub stats: Profile,
+    pub modern_boots: bool,
+    pub modern_roam: bool,
+    pub potions: bool,
 }
 
 impl Rules {
@@ -72,7 +75,7 @@ struct Choices {
 }
 
 static CHOICES: Mutex<Choices> = Mutex::new(Choices {
-    selected: Rules { boots: Boots::Off, stats: Profile { balance: Balance::Balanced, scales: [100;3] } },
+    selected: Rules { modern_boots: false, modern_roam: false, potions: false, boots: Boots::Off, stats: Profile { balance: Balance::Balanced, scales: [100;3] } },
     request: None, pending: None,
 });
 
@@ -139,7 +142,7 @@ mod tests {
             assert_eq!(decode(text), Rules::default());
         }
         let mut rules = Rules { boots: Boots::Marksmen, stats: Profile {
-            balance: Balance::Custom, scales: [0,200,65535] } }.checked();
+            balance: Balance::Custom, scales: [0,200,65535] }, ..Default::default() }.checked();
         assert_eq!(rules.stats.scales, [100,200,100]);
         rules.cycle(1);
         assert_eq!(rules.stats.scales[1],50);

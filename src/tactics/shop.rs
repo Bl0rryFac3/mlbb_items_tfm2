@@ -381,7 +381,9 @@ unsafe fn trade(frame:usize)->Option<usize> {
     let seed=seed(frame);
     let tick=shop_tick(seed)?;
     let field=FIELD.with(|slot|slot.get()==Some((seed,athlete,tick)));
-    let proposal=crate::swaps::offer(seed,seat(athlete)?,field)?;
+    let idx=seat(athlete)?;
+    crate::swaps::shop_visit(seed,idx,tick as usize,field,rd_u64(athlete+O_ATHLETE_ID));
+    let proposal=crate::swaps::offer(seed,idx,field)?;
     let slot=proposal.slot;
     if slot>=6 || proposal.items.len()!=6 || proposal.items[slot]!=proposal.sale.sold ||
         rd_u64(athlete+O_ATHLETE_GOLD)<u64::from(proposal.charge()) {return None}

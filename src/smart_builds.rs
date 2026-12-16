@@ -78,6 +78,9 @@ use crate::champion_traits::{self, Class, Scaling};
 // The engine caps crit chance at 100%, so a build totalling exactly 100 is
 // fine.
 const CRIT_CAP: i32 = 100;
+// A conservative gear budget for automatic builds. Manual pins, combat
+// attack speed, and Golden Staff's temporary bonus stay independent.
+const CONVERTED_SPEED_BUDGET: i32 = 200;
 
 #[derive(Clone, Copy, Default)]
 struct ItemTraits {
@@ -85,6 +88,7 @@ struct ItemTraits {
     // Ruin, Yun Tal Wildarrows), since an overflow only wastes crit once the
     // stacks are there.
     crit_chance: i32,
+    attack_speed: i32,
     // Whether the item applies Grievous Wounds.
     cuts_healing: bool,
     // Attack, attack speed or crit: stats only a physical champion uses.
@@ -97,6 +101,7 @@ impl ItemTraits {
     fn from_stats(crit_chance: i32, attack: i32, attack_speed: i32, magic_power: i32) -> Self {
         Self {
             crit_chance,
+            attack_speed,
             cuts_healing: false,
             physical: attack > 0 || attack_speed > 0 || crit_chance > 0,
             magic: magic_power > 0,
@@ -157,11 +162,18 @@ impl Table {
             .get(key)
             .or_else(|| self.engine_items.get(key))
             .copied();
-        match (recorded, game_item_traits(key)) {
+        let mut traits = match (recorded, game_item_traits(key)) {
             (Some(recorded), Some(known)) if recorded.blank() => known,
             (Some(recorded), _) => recorded,
             (None, known) => known.unwrap_or_default(),
+        };
+        if let Some(crit) = crate::patches::live::shown_flat(key, "crit_chance") {
+            traits.crit_chance = crit.clamp(0, i32::MAX as i64) as i32;
         }
+        if let Some(speed) = crate::patches::live::shown_flat(key, "attack_speed_mult") {
+            traits.attack_speed = speed.clamp(0, i32::MAX as i64) as i32;
+        }
+        traits
     }
 }
 
@@ -332,8 +344,9 @@ const SUPPORT_ITEM_EXCEPTIONS: [&str; 0] = [];
 // What the champion a build is for may hold, whatever the build already has.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Fit {
-    // Rule 4: whether support items are allowed.
+    // Rule 4: support utility. Flask follows the ally skill check in any lane.
     support_items: bool,
+    tank: bool,
     // Rule 5: what the champion scales with, `None` when unknown.
     scaling: Option<Scaling>,
     // Rule 14: whether the champion is a marksman, the game's `Range` class,
@@ -392,6 +405,7 @@ pub(crate) fn fit(champion: &str, role: Role) -> Fit {
         role == Role::Support && traits.is_some_and(|traits| traits.class == Some(Class::Magician));
     Fit {
         support_items: role == Role::Support,
+        tank: traits.is_some_and(|t| t.tank),
         scaling: traits.and_then(|traits| traits.scaling),
         marksman: traits
             .and_then(|traits| traits.class)
@@ -406,11 +420,8 @@ pub(crate) fn fit(champion: &str, role: Role) -> Fit {
                 traits.tank && traits.immobilizes_for(SLEIGH_IMMOBILIZE_TICKS)
             }),
         mage,
-        ally_aid: role == Role::Support
-            && !mage
-            && traits.is_some_and(|traits| traits.aids_allies()),
-        no_ally_aid: role == Role::Support
-            && (mage || traits.is_some_and(|traits| !traits.aids_allies())),
+        ally_aid: role == Role::Support && traits.is_some_and(|t| t.flask_aid),
+        no_ally_aid: !traits.is_some_and(|t| t.flask_aid),
         celestial: role == Role::Support && traits.is_some_and(|traits| traits.tank),
         tank_support: role == Role::Support && traits.is_some_and(|traits| traits.tank),
         atlas_named: ATLAS_BY_CHAMPION
@@ -445,8 +456,13 @@ impl Fit {
     // support is held to tank and support items but a mage, which is only when
     // tagged `Tank` or building Dream Maker. Boots and items with no class are
     // left alone; `base_slug` gives the game's six finals a class.
+    fn support_utility(&self, key: &str) -> bool {
+        self.support_items && matches!(crate::build_config::base_slug(key), "fleeting_time" | "winter_crown")
+    }
+
     fn off_support_classes(&self, key: &str) -> bool {
-        (self.tank_support || self.aid_support() || (self.support_items && !self.mage))
+        !self.support_utility(key)
+            && (self.tank_support || self.aid_support() || (self.support_items && !self.mage))
             && !matches!(
                 crate::item_catalog::category_of(crate::build_config::base_slug(key)),
                 None | Some("Tank" | "Support" | "Boots")
@@ -847,8 +863,12 @@ fn is_typhoon_item(key: &str) -> bool {
 // acquisitions.
 pub(crate) struct Budget {
     table: Arc<Table>,
-    cuts_healing: bool,
+    antiheal: u8,
     crit_chance: i32,
+    attack_speed: i32,
+    staff: bool,
+    fury: bool,
+    defensive_active: bool,
     // Rule 8: whether the build already holds a jungle item.
     jungle_item: bool,
     // Rule 12: whether the build already holds a World Atlas item.
@@ -862,12 +882,41 @@ pub(crate) struct Budget {
     fit: Fit,
 }
 
+// Only known complementary effects justify a second Lifebane source.
+// Legacy sources and components still consume the normal allowance.
+const BURN: u8 = 1;
+const ARMOR: u8 = 2;
+const PUNISH: u8 = 4;
+fn antiheal_effect(key: &str, tagged: bool) -> u8 {
+    match crate::build_config::base_slug(key) {
+        "glowing_wand" => BURN,
+        "dominance_ice" => ARMOR,
+        "sea_halberd" => PUNISH,
+        "necklace_of_durance" | "evil_hunter" | "deadly_blade" => 8,
+        _ if tagged => 8,
+        _ => 0,
+    }
+}
+
 impl Budget {
+    fn complementary(&self, other: u8) -> bool {
+        if self.antiheal.count_ones() != 1 || other == self.antiheal { return false; }
+        let pair = self.antiheal | other;
+        let scaling = self.fit.scaling;
+        (pair == (BURN | ARMOR) && self.fit.tank && matches!(scaling, Some(Scaling::Ap | Scaling::Hybrid)))
+            || (pair == (PUNISH | ARMOR) && self.fit.tank && matches!(scaling, Some(Scaling::Ad | Scaling::Hybrid)))
+            || (pair == (BURN | PUNISH) && scaling == Some(Scaling::Hybrid))
+    }
+
     pub(crate) fn empty(fit: Fit) -> Self {
         Self {
             table: table(),
-            cuts_healing: false,
+            antiheal: 0,
             crit_chance: 0,
+            attack_speed: 0,
+            staff: false,
+            fury: false,
+            defensive_active: false,
             jungle_item: false,
             atlas_item: false,
             spellblade_item: false,
@@ -890,7 +939,11 @@ impl Budget {
     // to spot.
     pub(crate) fn rejects(&self, key: &str) -> Option<Reason> {
         let traits = self.table.traits(key);
-        if !self.fit.support_items && is_support_item(key) {
+        let base = crate::build_config::base_slug(key);
+        let effect = antiheal_effect(key, traits.cuts_healing);
+        let crit = self.crit_chance.saturating_add(traits.crit_chance);
+        let staff = self.staff || base == "golden_staff";
+        if !self.fit.support_items && is_support_item(key) && !is_ally_aid_item(key) {
             Some(Reason::SupportOnly)
         } else if self.fit.off_role_jungle_item(key) {
             Some(Reason::JungleOnly)
@@ -906,7 +959,7 @@ impl Budget {
             Some(Reason::SupportClasses)
         } else if self.fit.wants_marksman(key) {
             Some(Reason::MarksmanOnly)
-        } else if self.fit.mismatches(&traits) {
+        } else if !self.fit.support_utility(key) && self.fit.mismatches(&traits) {
             Some(Reason::Scaling)
         } else if self.fit.out_of_reach(key) {
             // After rule 5, so an item failing both (Runaan's on a melee mage)
@@ -935,9 +988,15 @@ impl Budget {
             Some(Reason::SecondTyphoon)
         } else if self.frenzy_item && crate::mlbb::rules::group(key) == Some("frenzy") {
             Some(Reason::SecondFrenzy)
-        } else if self.cuts_healing && traits.cuts_healing {
+        } else if self.antiheal != 0 && effect != 0 && !self.complementary(effect) {
             Some(Reason::Grievous)
-        } else if self.crit_chance + traits.crit_chance > CRIT_CAP {
+        } else if self.defensive_active && matches!(base, "winter_crown" | "wind_of_nature") {
+            Some(Reason::Duplicate)
+        } else if (self.staff && base == "berserkers_fury") || (self.fury && base == "golden_staff") {
+            Some(Reason::Crit)
+        } else if crit > CRIT_CAP && (traits.crit_chance > 0 || base == "golden_staff")
+            && (!staff || self.attack_speed.saturating_add(traits.attack_speed).saturating_add(crit) > CONVERTED_SPEED_BUDGET)
+        {
             Some(Reason::Crit)
         } else {
             None
@@ -948,7 +1007,7 @@ impl Budget {
     // depend on the rest of the build. An item that fails is no guide to the
     // build's style.
     pub(crate) fn suits_champion(&self, key: &str) -> bool {
-        !(!self.fit.support_items && is_support_item(key))
+        !(!self.fit.support_items && is_support_item(key) && !is_ally_aid_item(key))
             && !self.fit.off_role_jungle_item(key)
             && !self.fit.other_jungle_item(key)
             && !self.fit.other_atlas_item(key)
@@ -956,7 +1015,7 @@ impl Budget {
             && !(self.fit.no_ally_aid && is_ally_aid_item(key))
             && !self.fit.off_support_classes(key)
             && !self.fit.wants_marksman(key)
-            && !self.fit.mismatches(&self.table.traits(key))
+            && (self.fit.support_utility(key) || !self.fit.mismatches(&self.table.traits(key)))
             && !self.fit.out_of_reach(key)
     }
 
@@ -972,8 +1031,13 @@ impl Budget {
 
     pub(crate) fn take(&mut self, key: &str) {
         let traits = self.table.traits(key);
-        self.cuts_healing |= traits.cuts_healing;
-        self.crit_chance += traits.crit_chance;
+        let base = crate::build_config::base_slug(key);
+        self.antiheal |= antiheal_effect(key, traits.cuts_healing);
+        self.crit_chance = self.crit_chance.saturating_add(traits.crit_chance);
+        self.attack_speed = self.attack_speed.saturating_add(traits.attack_speed);
+        self.staff |= base == "golden_staff";
+        self.fury |= base == "berserkers_fury";
+        self.defensive_active |= matches!(base, "winter_crown" | "wind_of_nature");
         self.jungle_item |= is_jungle_item(key);
         self.atlas_item |= is_atlas_item(key);
         self.spellblade_item |= is_spellblade_item(key);
@@ -1485,5 +1549,75 @@ mod typhoon_tests {
         budget.take("legacy_windtalker");
         assert_eq!(budget.rejects("windtalker"), Some(Reason::SecondTyphoon));
         assert_eq!(budget.rejects("mythical_windtalker"), Some(Reason::SecondTyphoon));
+    }
+}
+
+#[cfg(test)]
+mod equipment_tests {
+    use super::*;
+
+    #[test]
+    fn rc6_flask_uses_ally_skills_and_support_utility_is_selective() {
+        for (hero, role, allowed) in [
+            ("priest", Role::Mid, true),
+            ("monk", Role::Support, true),
+            ("shield_bearer", Role::Top, true),
+            ("vampire", Role::Support, false),
+            ("bard", Role::Support, false),
+            ("unknown_rc6", Role::Support, false),
+        ] {
+            let b = Budget::empty(fit(hero, role));
+            for k in ["flask_of_the_oasis", "mythical_flask_of_the_oasis"] {
+                assert_eq!(b.rejects(k).is_none(), allowed, "{hero}");
+                assert_eq!(b.suits_champion(k), allowed);
+            }
+        }
+        let mut b = Budget::empty(fit("shield_bearer", Role::Support));
+        for k in ["fleeting_time", "mythical_winter_crown"] {
+            assert_eq!(b.rejects(k), None);
+        }
+        assert!(b.rejects("blade_of_despair").is_some());
+        b.take("winter_crown");
+        assert!(b.rejects("wind_of_nature").is_some());
+    }
+
+    #[test]
+    fn rc6_second_antiheal_needs_a_separate_use_in_either_order() {
+        for (champ, a, b) in [
+            ("monk", "mythical_glowing_wand", "dominance_ice"),
+            ("shield_bearer", "sea_halberd", "mythical_dominance_ice"),
+        ] {
+            for (first, next) in [(a, b), (b, a)] {
+                let mut budget = Budget::spent([first], fit(champ, Role::Top));
+                assert_eq!(budget.rejects(next), None);
+                budget.take(next);
+                assert!(budget.rejects("necklace_of_durance").is_some());
+                assert!(budget.rejects("evil_hunter").is_some());
+            }
+        }
+        let mut hybrid = fit("test_hybrid", Role::Mid);
+        hybrid.scaling = Some(Scaling::Hybrid);
+        let budget = Budget::spent(["glowing_wand"], hybrid);
+        assert_eq!(budget.rejects("sea_halberd"), None);
+        assert_eq!(budget.rejects("dominance_ice"), Some(Reason::Grievous));
+    }
+
+    #[test]
+    fn rc6_staff_converts_crit_with_headroom_and_avoids_doom() {
+        let mut b = Budget::empty(fit("archer", Role::Bottom));
+        let mut local = Table::default();
+        local
+            .mod_items
+            .insert("crit_test".into(), ItemTraits::from_stats(25, 0, 0, 0));
+        b.table = Arc::new(local);
+        b.crit_chance = 95;
+        assert_eq!(b.rejects("crit_test"), Some(Reason::Crit));
+        b.take("golden_staff");
+        assert_eq!(b.rejects("crit_test"), None);
+        b.attack_speed = 90;
+        assert_eq!(b.rejects("crit_test"), Some(Reason::Crit));
+        assert_eq!(b.rejects("mythical_berserkers_fury"), Some(Reason::Crit));
+        let rev = Budget::spent(["berserkers_fury"], fit("archer", Role::Bottom));
+        assert_eq!(rev.rejects("mythical_golden_staff"), Some(Reason::Crit));
     }
 }

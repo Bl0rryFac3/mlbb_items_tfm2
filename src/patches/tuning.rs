@@ -33,8 +33,8 @@ const FILE: &str = "config-autopatch.json";
 pub(crate) struct Tuning {
     // Off, no patch is made or applied. Tooltips still follow `config.json`.
     pub enabled: bool,
-    // Off, the game's champion patches bring no item patch: the only one
-    // made is the one the player queues. The patches a save has stay on.
+    // Default for careers without a saved automatic-patch preference.
+    // Manual hotfixes remain available either way.
     pub automatic: bool,
     // Config field -> the step its number moves in. One not named here has
     // the step of its kind (`fields::step`).

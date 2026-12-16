@@ -556,16 +556,16 @@ mod tests {
     use std::path::Path;
 
     #[test]
-    fn shipped_catalog_has_176_editable_tiers_and_excludes_compatibility_items() {
+    fn shipped_catalog_has_178_editable_tiers_and_excludes_compatibility_items() {
         let base = mlbb_base(serde_json::json!({}));
-        assert_eq!(base.families.len(), 116);
+        assert_eq!(base.families.len(), 117);
         let members: Vec<_> = base
             .families
             .values()
             .flat_map(|family| &family.members)
             .collect();
         // Expert Gloves has only a hardcoded adaptive effect, no flat stats.
-        assert_eq!(members.len(), 176);
+        assert_eq!(members.len(), 178);
         assert!(!base.families.contains_key("twilight_armor"));
         assert_eq!(base.families["deadly_blade"].members.len(), 1);
         for key in ["legacy_windtalker", "bloodlust_axe", "calamity_reaper", "scarlet_phantom",
@@ -574,7 +574,7 @@ mod tests {
         }
         assert!(!base.families.contains_key("expert_gloves"));
         for (key, tiers) in [
-            ("spirit_wheel", 1), ("soul_scroll", 2), ("ancient_ghostatue", 2),
+            ("necklace_of_durance", 2), ("spirit_wheel", 1), ("soul_scroll", 2), ("ancient_ghostatue", 2),
             ("wizard_boots", 1), ("boots_of_tranquility", 1), ("disaster_truncheon", 2),
             ("courage_bulwark", 1), ("iron_mask", 1), ("evil_hunter", 1),
             ("great_sword", 1), ("wild_sword", 1),

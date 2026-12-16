@@ -35,6 +35,7 @@ pub(crate) struct CapturedPlayer {
     pub champion: String,
     pub items: Vec<String>,
     pub sold: Vec<(usize, String)>,
+    pub potions: Vec<String>,
     pub won: bool,
     // [`LaneV1`] code, 0..=4. `None` only if the host declines to answer; such
     // a player still counts in the unfiltered table.
@@ -47,6 +48,7 @@ impl CapturedPlayer {
     pub fn purchases(&self) -> impl Iterator<Item = (&String, bool)> {
         let first_sold = self.sold.iter().position(|(slot,_)| *slot == 0);
         self.items.iter().enumerate().map(move |(i, k)| (k, i == 0 && first_sold.is_none()))
+            .chain(self.potions.iter().map(|k|(k,false)))
             .chain(self.sold.iter().enumerate().map(move |(i, (_, key))| (key, Some(i) == first_sold)))
     }
 }
@@ -54,7 +56,7 @@ impl CapturedPlayer {
 #[test]
 fn a_sale_preserves_the_original_first_item_and_final_slots() {
     let mut p = CapturedPlayer { items: vec!["winter_crown".into(), "oracle".into()],
-        sold: vec![(0, "immortality".into())], lane: Some(0), won: true, champion: "fighter".into() };
+        potions: vec![], sold: vec![(0, "immortality".into())], lane: Some(0), won: true, champion: "fighter".into() };
     let first = |p: &CapturedPlayer| p.purchases().filter(|v| v.1).map(|v| v.0.clone()).collect::<Vec<_>>();
     assert_eq!(first(&p), ["immortality"]);
     assert_eq!(p.items[0], "winter_crown");
@@ -458,6 +460,7 @@ impl StableMatchHook for EndOfMatchItems {
             let team = player.team();
             let lane = player.lane().map(|lane| lane.code() as usize);
             players.push(CapturedPlayer {
+                potions: lane.map(|lane| crate::swaps::potion_buys(seed, team, lane)).unwrap_or_default(),
                 sold: lane.map(|lane| crate::swaps::sold(seed, team, lane)).unwrap_or_default(),
                 // The start-of-match roster first; the live entity only as a
                 // fallback.

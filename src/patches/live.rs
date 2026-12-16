@@ -190,6 +190,23 @@ fn apply_profile(base: &Base, baseline: &Deltas, profile: Profile) -> Deltas {
     result
 }
 
+// Use the same registered flats and per-match adjustments as the stat buff.
+// Summing the actual slots also counts repeated flat stats and upgraded copies.
+pub(crate) fn equipment_flat(sim: &StableSim<'_>, keys: &[String], field: &str) -> usize {
+    let Some(index) = STAT_NAMES.iter().position(|name| *name == field) else { return 0 };
+    let profile = crate::shop_mode::profile(crate::role_gear::simulation_seed(sim));
+    let deltas = simulation_table(profile);
+    sum_flat(super::base::base(), deltas.as_deref(), keys, index)
+}
+
+fn sum_flat(base: &Base, deltas: Option<&Deltas>, keys: &[String], index: usize) -> usize {
+    keys.iter().filter_map(|key| {
+        let item = base.mod_items.get(key.as_str())?;
+        let change = deltas.and_then(|t| t.get(key)).map_or(0, |d| d[index]);
+        Some((numbers(&item.registered)[index] + change).max(0) as usize)
+    }).sum()
+}
+
 fn display_profile(base: &Base, deltas: &Deltas, display: &mut HashMap<String,text::Display>) {
     let texts = text::texts();
     for (&key, item) in &base.mod_items {
@@ -585,6 +602,29 @@ pub(crate) fn on_match_tick(sim: &mut StableSim<'_>) {
 mod profile_tests {
     use super::*;
     #[test]
+    fn rc6_equipment_totals_include_profile_tiers_duplicates_and_patches_once() {
+        let base = super::super::base::test_mlbb_base(serde_json::json!({}));
+        let mut edits = Deltas::new();
+        let gear = ["haas_claws", "haas_claws", "mythical_haas_claws"].map(str::to_owned);
+        let mut change = [0; STATS];
+        let crit = STAT_NAMES.iter().position(|n| *n == "crit_chance").unwrap();
+        change[crit] = 4;
+        edits.insert(gear[0].clone(), change);
+        let unpatched = sum_flat(&base, None, &gear, crit);
+        assert!(unpatched > 0);
+        assert_eq!(sum_flat(&base, Some(&edits), &gear, crit), unpatched + 8);
+        let p = Profile { balance: crate::loadout::Balance::Original, ..Default::default() };
+        let table = apply_profile(&base, &edits, p);
+        for (field, key) in [("hp","guardian_helmet"), ("attack","blade_of_despair")] {
+            let i = STAT_NAMES.iter().position(|n| *n == field).unwrap();
+            let slots = [key.to_owned(),format!("mythical_{key}")];
+            let expected = slots.iter().map(|k| crate::original::value(p,k,field,0) as usize).sum::<usize>();
+            assert!(expected>0);
+            assert_eq!(sum_flat(&base, Some(&table), &slots, i), expected);
+        }
+    }
+
+    #[test]
     fn original_overrides_the_patch_once_and_never_adds_native_omnivamp() {
         let base = super::super::base::test_mlbb_base(serde_json::json!({}));
         let mut baseline = HashMap::new();
@@ -594,10 +634,39 @@ mod profile_tests {
         let profile = Profile { balance: crate::loadout::Balance::Original, ..Default::default() };
         let adjusted = apply_profile(&base, &baseline, profile);
         assert_eq!(adjusted["blade_of_despair"][0], 88);
-        assert_eq!(adjusted["mythical_blade_of_despair"][0], 63);
+        assert_eq!(adjusted["mythical_blade_of_despair"][0], 87);
         assert_eq!(adjusted["shadow_twinblades"][10], 0);
         assert_eq!(baseline["blade_of_despair"][0], 5);
         assert_eq!(apply_profile(&base,&baseline,Profile::default()),baseline);
         assert_eq!(adjusted["guardian_helmet"][6],900);
+    }
+}
+
+#[test]
+fn every_mythical_has_an_upgrade_in_every_clean_stat_profile() {
+    use crate::loadout::Balance;
+    let table = super::base::test_mlbb_base(serde_json::json!({}));
+    let values = [50,75,100,125,150,175,200];
+    let mut profiles = vec![Profile::default(), Profile {balance:Balance::Original,..Default::default()}];
+    for attack in values {for hp in values {for defence in values {
+        profiles.push(Profile {balance:Balance::Custom,scales:[attack,hp,defence]});
+    }}}
+    for profile in profiles {
+        let deltas = apply_profile(&table,&HashMap::new(),profile);
+        let stats=|name:&str| {
+            let mut n=numbers(&table.mod_items[name].registered);
+            if let Some(d)=deltas.get(name) {for i in 0..STATS {n[i]+=d[i];}}
+            n
+        };
+        let mut pairs=0;
+        for key in table.mod_items.keys() {
+            if let Some(base)=key.strip_prefix("mythical_") {
+                pairs+=1;
+                let (a,b)=(stats(base),stats(key));
+                assert_ne!(a,b,"{key} {profile:?}");
+                assert_eq!(b[14],a[14]+5,"{key} {profile:?}");
+            }
+        }
+        assert_eq!(pairs,62);
     }
 }

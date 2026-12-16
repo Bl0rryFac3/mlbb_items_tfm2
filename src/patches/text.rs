@@ -773,6 +773,11 @@ impl Display {
 // The patched effect text of `key` in the game's language, for a tooltip
 // the mod draws itself. Nothing where the patch leaves that text alone.
 pub(crate) fn option_now(key: &str) -> Option<String> {
+    let before = configured_option(key);
+    let text = before.as_deref().or_else(|| base_option(key))?;
+    crate::original::option(key, text, crate::loadout::selected()).or(before)
+}
+fn configured_option(key: &str) -> Option<String> {
     let base = key.strip_prefix("mythical_").unwrap_or(key);
     if let Some(option) = crate::passive_presets::equipped(base).description(key != base) {
         return Some(option);
@@ -915,7 +920,9 @@ pub(crate) fn sync_tooltips(ctx: &mut StableClient<'_>) {
         return;
     };
     let tooltips = &mut *tooltips;
-    if !crate::passive_presets::any_active()
+    let equipment = crate::loadout::selected();
+    if !equipment.modern_boots && equipment.stats == crate::loadout::Profile::default()
+        && !crate::passive_presets::any_active()
         && !crate::passive_tuning::any_active()
         && live.as_ref().is_none_or(|live| live.display.is_empty())
         && tooltips.sites.iter().all(|site| site.passive.is_none())
@@ -960,6 +967,8 @@ pub(crate) fn sync_tooltips(ctx: &mut StableClient<'_>) {
             if values.is_empty() { return None; }
             crate::passive_tuning::description(&key, base_option(&key)?, &values)
         });
+        let passive_option = passive_option.as_deref().or_else(|| base_option(&key))
+            .and_then(|s| crate::original::option(&key,s,equipment)).or(passive_option);
         let unchanged = site.written.as_deref() == Some(desc.as_str());
         let old_passive = site.passive.take();
         if unchanged {

@@ -29,7 +29,7 @@
 //! nothing staged there is no hotfix.
 //!
 //! A queued hotfix goes ahead of an automatic patch due at the same look, and
-//! with `automatic` off ([`tuning`]) hotfixes are the only patches. Hand-set
+//! with automatic patches off for this career, only hotfixes run. Hand-set
 //! numbers read exactly as typed (`State::exact`), and the window also holds
 //! the automatic patches' limits ([`State::limits`]); with `match_builds::LOG`
 //! on, `match-builds.log` has a `patch.` line for everything.
@@ -159,6 +159,8 @@ impl Session {
                 staged: std::collections::BTreeMap::new(),
                 limits: std::collections::BTreeMap::new(),
                 period: state::Period::Normal,
+                mute_notes: false,
+                automatic: None,
                 since: None,
                 tally_at: std::collections::BTreeMap::new(),
                 matches_at: 0,
@@ -278,7 +280,13 @@ pub(crate) fn edit_settings(edit: impl FnOnce(&mut State)) -> bool {
         return false;
     }
     let before = session.state.passive_snapshot();
+    let preferences = (session.state.automatic, session.state.mute_notes);
     edit(&mut session.state);
+    // Write discrete switches on the next frame, even if the player immediately
+    // closes the panel. Keep the existing debounce for typed values.
+    if preferences != (session.state.automatic, session.state.mute_notes) {
+        session.dirty = true;
+    }
     session.state.remember_passives(before);
     sync_passives(&session.state);
     note_staged(&session.state);
@@ -331,7 +339,7 @@ pub(crate) fn balance_revision() -> String {
 pub(crate) fn balance_revision_for_mode(mode: crate::jungle_mode::Mode) -> String {
     // Keep the RC31 fingerprint for UI-only releases. Bump this when the
     // shipped item defaults or combat rules change.
-    const BALANCE_BASELINE: &str = "0.7.0-rc.31";
+    const BALANCE_BASELINE: &str = "1.13.0-rc.6";
     let flat = live::flat_revision().to_le_bytes();
     let passive = PASSIVE_REVISION.load(Ordering::Acquire).to_le_bytes();
     let ordering = [crate::item_tiers::rule().code(), crate::first_slot_rules::current().code()];
@@ -339,6 +347,8 @@ pub(crate) fn balance_revision_for_mode(mode: crate::jungle_mode::Mode) -> Strin
     data.extend(flat);
     data.extend(passive);
     data.extend(ordering);
+    let rules = crate::loadout::selected();
+    data.extend([rules.modern_boots as u8, rules.modern_roam as u8, rules.potions as u8]);
     let revision = balance_hash(&data);
     if mode == crate::jungle_mode::Mode::Retribution {
         format!("retribution-v1-{revision:016x}")
@@ -687,11 +697,7 @@ fn consider(ctx: &mut StableClient<'_>, session: &mut Session, alert: bool) {
         session.dirty = true;
     }
     // An automatic patch is due a period after the clock was started.
-    let scheduled = tuning::tuning().automatic
-        && matches!(
-            (today, session.state.since),
-            (Some(today), Some(since)) if today - since >= session.state.period.days()
-        );
+    let scheduled = session.state.automatic_due(today);
     // The version whose matches are judged, the version the patch is
     // announced as, and whether it is a hotfix.
     let on = session
@@ -799,27 +805,30 @@ fn consider(ctx: &mut StableClient<'_>, session: &mut Session, alert: bool) {
         patch.hotfix = session.state.hotfixes;
     }
     patch.announced = announced;
-    let (title, body, author) = text::news(&patch, &session.state);
+    let article = (!session.state.mute_notes).then(|| text::news(&patch, &session.state));
     session.state.adopt(patch);
     live::rebuild(base::base(), &session.state);
     // Before the article: the server writes the one and posts the other in
     // the same call.
     hand_to_server(&session.state);
-    match ctx.player_team_id() {
-        Some(team) => {
-            if let Ok(mut articles) = ARTICLES.lock() {
-                articles.push(Article {
-                    team,
-                    title,
-                    body,
-                    author,
-                });
-                ARTICLE_WAITING.store(true, Ordering::Relaxed);
+    // Only the news article is optional. Still wake the server to save changes.
+    if let Some((title, body, author)) = article {
+        match ctx.player_team_id() {
+            Some(team) => {
+                if let Ok(mut articles) = ARTICLES.lock() {
+                    articles.push(Article {
+                        team,
+                        title,
+                        body,
+                        author,
+                    });
+                    ARTICLE_WAITING.store(true, Ordering::Relaxed);
+                }
             }
+            None => log("patch.news", || {
+                "no article: the client does not know the player's team".to_string()
+            }),
         }
-        None => log("patch.news", || {
-            "no article: the client does not know the player's team".to_string()
-        }),
     }
     // Posted now ([`SERVER_COMMAND`]), or at the next management tick by a
     // host that does not carry the command.

@@ -143,7 +143,7 @@ pub(crate) fn fill_open_slots(view: &View, current: &[Option<String>]) -> Vec<Op
 }
 #[cfg(test)] mod tests {
  use super::*;
- fn player(c:&str,l:usize,keys:Vec<&str>,won:bool)->CapturedPlayer{CapturedPlayer{sold:vec![],champion:c.into(),lane:Some(l),items:keys.into_iter().map(str::to_string).collect(),won}}
+ fn player(c:&str,l:usize,keys:Vec<&str>,won:bool)->CapturedPlayer{CapturedPlayer{potions:vec![],sold:vec![],champion:c.into(),lane:Some(l),items:keys.into_iter().map(str::to_string).collect(),won}}
  #[test]fn slot_rates_use_champion_role_and_reached_slot_denominators(){
   let mut t=Table::default();t.fold("a",&[player("karrie",3,vec!["boots","staff"],true),player("karrie",3,vec!["boots"],false),player("karrie",2,vec!["wand"],true),player("eudora",2,vec!["wand"],false)]);
   t.fold("b",&[player("karrie",3,vec!["component"],false)]);
