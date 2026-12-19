@@ -17,9 +17,9 @@ pub(crate) fn play(ctx: &mut StableSim<'_>, name: &str, caster: usize, target: u
 }
 
 pub(crate) fn timed_marker(ctx: &mut StableSim<'_>, target: usize, name: &str, duration: usize) {
-    if !shows_view(ctx) {
-        return;
-    }
+    // These markers are buffs in the engine. Adding one can refresh the
+    // target's derived stats even if the marker has no stat modifiers.
+    // Keep the mutation identical on both sides. Only gate actual drawing.
     let marker = BuffV1::timed(name, duration);
     if ctx.entity_stack_buff(target, &marker, 1, true) == 0 {
         crate::refresh_buff(ctx, target, name, &marker);

@@ -1571,3 +1571,29 @@ fn rc6_spellblade_leaves_divine_justice_and_azure_blade_independent() {
     });
     assert_eq!(items[3].ready, 0);
 }
+
+#[test]
+fn marker_mutations_match_while_only_the_viewer_draws() {
+    fn observe(kind: SimOriginKindV1) -> (Vec<(String,usize)>,Vec<(usize,String)>,usize) {
+        let mut host = Host::new();
+        host.state.sim_kind = kind.code();
+        host.run(|sim| {
+            for name in [visuals::IMMORTALITY_READY, visuals::CURSED_WISPS, visuals::MOLTEN_WISPS] {
+                let mut next = 0;
+                visuals::keep_aura(sim, 0, name, true, &mut next);
+                visuals::keep_aura(sim, 0, name, true, &mut next);
+                visuals::keep_aura(sim, 0, name, false, &mut next);
+            }
+            visuals::timed_marker(sim, 1, visuals::SCORCH_EMBERS, 60);
+            visuals::play(sim, "mlbb_sky_piercer_execute", 0, 1);
+        });
+        (host.state.buffs.iter().map(|b| (b.name().to_string(), b.duration_tick)).collect(),
+            host.state.removed_buffs.clone(), host.state.view_effects.len())
+    }
+    let (server, removed, rendered) = observe(SimOriginKindV1::ServerPresim);
+    let (live, live_removed, shown) = observe(SimOriginKindV1::ClientMatchView);
+    assert_eq!(live.len(), 4);
+    assert_eq!(server, live);
+    assert_eq!(removed, live_removed);
+    assert_eq!((rendered, shown), (0, 1));
+}

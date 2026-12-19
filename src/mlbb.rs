@@ -2105,6 +2105,7 @@ include!("mlbb_registration.rs");
 pub struct MatchHooks;
 impl StableMatchHook for MatchHooks {
     fn on_match_start(&self, sim: &mut StableSim<'_>) {
+        crate::utils::match_rules::career_start(sim);
         crate::shop_mode::before_opening(sim);
         crate::utils::match_rules::replay_start(sim);
         rules::on_match_start(sim);

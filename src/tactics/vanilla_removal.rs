@@ -45,7 +45,8 @@ pub(super) fn is_data_item(key: &str) -> bool {
 
 // The builder boxes the 30 classic `ItemSetting` fields before any
 // `mod_items` entry, so the game's classic items are the catalog's first 30.
-const CLASSIC_SLOTS: u64 = 30;
+pub(super) const CLASSIC_SLOTS: u64 = 30;
+pub(super) const STOCK_MAX: usize = CLASSIC_SLOTS as usize + DATA_ITEMS.len();
 
 // Catalogs longer than this are not ours to touch (a misread length).
 const CATALOG_MAX: u64 = 4096;
@@ -107,7 +108,10 @@ unsafe extern "win64" fn filter(regs: *mut u64, _stack: *const u64, _caller: u64
             return;
         };
         let ptr = ptr as usize;
-        if ptr < 0x10000 || len == 0 || len > CATALOG_MAX {
+        if ptr < 0x10000 || len == 0 || len > CATALOG_MAX
+            || out % 8 != 0 || ptr % 8 != 0
+            || !safe_read_u64(out).is_some_and(|cap| cap >= len)
+        {
             return;
         }
         // In order: entry `i` is read before anything is written at or past
@@ -127,6 +131,12 @@ unsafe extern "win64" fn filter(regs: *mut u64, _stack: *const u64, _caller: u64
                 kept += 1;
             }
         }
+        if kept == 0 {
+            // Nothing was moved. A new career can supply just the game
+            // items even though an earlier builder had the full mod list.
+            super::catalog_recovery::restore(out, len as usize);
+            return;
+        }
         if kept as u64 != len {
             ((out + 0x10) as *mut u64).write(kept as u64);
             let catalogs = CATALOGS.fetch_add(1, Ordering::Relaxed) + 1;
@@ -138,5 +148,6 @@ unsafe extern "win64" fn filter(regs: *mut u64, _stack: *const u64, _caller: u64
                 });
             }
         }
+        super::catalog_recovery::remember(out, kept);
     }));
 }

@@ -1,10 +1,18 @@
-# MLBB Items v1.13.0
+# MLBB Items v1.13.1
 
 MLBB Items brings Mobile Legends equipment to **Teamfight Manager 2 v0.8.0** on Windows. Plan six-slot builds, adjust item stats and passives, and choose how junglers gear up in your career.
 
 > **Replay warning**
 >
 > Saved replays can show different purchases, fights or even the wrong winner. Use the original Match Result for the winner. In a replay, open **Purchase Timeline → Original match** to check what was bought.
+
+## What's fixed in v1.13.1
+
+- Fixed a bug where neither team bought items in the first match of a new career. You can go straight from the schedule to the match without saving and going back to the main menu.
+- Fixed a case where players started with 500 G in the background and 250 G when you watched. Both now start with 250 G in standard career matches.
+- Immortality, Cursed Helmet, Molten Essence and Glowing Wand now use the same effect timers in watched and simulated matches.
+
+If you also use **MLBB Heroes v3.11.0**, watched and simulated matches can still play out differently. This update only covers the item side.
 
 ## Item balance
 
@@ -110,10 +118,10 @@ Open **Options → Competition → Shop and equipment** to choose when champions
 
 ## Install or update
 
-1. Download `MLBB_Items_TFM2_0.8.0_v1.13.0_Windows.zip` from Releases.
+1. Download `MLBB_Items_TFM2_0.8.0_v1.13.1_Windows.zip` from Releases.
 2. Close the game and back up your save and any MLBB Items presets you want to keep.
 3. Move your old `mlbb_items` folder out of `mods`, then extract the ZIP so you have `mods/mlbb_items/mod.mod_info`.
-4. Start the game, disable Riot Items, enable **MLBB Items**, and restart. If items are missing when you open a career, save it, return to the title screen, and load it again. The **Mods** column should show **Match**.
+4. Start the game, disable Riot Items, enable **MLBB Items**, and restart. Check that the **Mods** column shows **Match** when you load a career.
 
 ## Restored Legacy equipment
 

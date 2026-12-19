@@ -21,6 +21,7 @@ use std::sync::Mutex;
 
 pub mod driver;
 pub(crate) mod heal_shield;
+mod catalog_recovery;
 mod vanilla_removal;
 pub(crate) mod shop;
 

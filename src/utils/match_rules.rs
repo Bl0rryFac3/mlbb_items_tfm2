@@ -125,3 +125,39 @@ mod tests {
         }
     }
 }
+
+// New Game can snapshot the league settings before on_server_start writes
+// start_gold. Correct the stock opening only, before the shop records it.
+// Never touch a spectator, replay, exhibition, nonstandard roster or resume.
+fn career_origin(kind: u32, match_id: u64) -> bool {
+    match_id != u64::MAX && matches!(SimOriginKindV1::from_code(kind),
+        Some(SimOriginKindV1::ServerPresim | SimOriginKindV1::ClientMatchView))
+}
+
+pub(crate) fn career_start(sim: &mut StableSim<'_>) {
+    if sim.tick() != 0 || crate::multiplayer::active() || sim.player_count()!=10 { return; }
+    let Some(o) = sim.sim_origin() else { return };
+    if !career_origin(o.kind, o.match_id as u64)
+        || !sim.player_at(0).is_some_and(|p| p.gold() == 500)
+        || crate::build_config::is_test_match(crate::role_gear::simulation_seed(sim)) { return; }
+    let Some(ids) = replay_roster((0..10).map(|i| {
+        let p = sim.player_at(i)?;
+        Some((p.id(), p.gold(), p.item_keys().is_empty()))
+    })) else { return };
+    for (index, &id) in ids.iter().enumerate() {
+        if !sim.player_set_gold(id, START_GOLD) {
+            for &prior in &ids[..index] { sim.player_set_gold(prior, 500); }
+            crate::purchase_timeline::trace(|| format!("career opening rejected id={id}"));
+            return;
+        }
+    }
+    crate::purchase_timeline::trace(|| format!("career opening synchronized seed={} kind={} gold={START_GOLD}", sim.seed(), o.kind));
+}
+
+#[test]
+fn career_opening_ignores_other_origins_and_unspecified_matches() {
+    assert!(career_origin(1,0));
+    assert!(career_origin(2,42));
+    for other in [0,3,4,99] { assert!(!career_origin(other,0)); }
+    assert!(!career_origin(1,u64::MAX));
+}
