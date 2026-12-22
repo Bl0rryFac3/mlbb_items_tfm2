@@ -346,6 +346,8 @@ const SUPPORT_ITEM_EXCEPTIONS: [&str; 0] = [];
 pub(crate) struct Fit {
     // Rule 4: support utility. Flask follows the ally skill check in any lane.
     support_items: bool,
+    // Only the original career planner can opt in. Role gear and scaling checks still apply.
+    kit_roamer: bool,
     tank: bool,
     // Rule 5: what the champion scales with, `None` when unknown.
     scaling: Option<Scaling>,
@@ -405,6 +407,7 @@ pub(crate) fn fit(champion: &str, role: Role) -> Fit {
         role == Role::Support && traits.is_some_and(|traits| traits.class == Some(Class::Magician));
     Fit {
         support_items: role == Role::Support,
+        kit_roamer: false,
         tank: traits.is_some_and(|t| t.tank),
         scaling: traits.and_then(|traits| traits.scaling),
         marksman: traits
@@ -435,6 +438,18 @@ pub(crate) fn fit(champion: &str, role: Role) -> Fit {
     }
 }
 
+// Only used for career shop planning. Heroes 1.1.267 uses native
+// checked_heal for Angela and Minotaur, absent from the data-only reader.
+// Estes has a data-driven ally heal. General fit and replay stay unchanged.
+pub(crate) fn career_fit(champion:&str, role:Role)->Fit {
+    let mut out=fit(champion,role);
+    if matches!(champion,"mlbb_angela"|"mlbb_minotaur"|"mlbb_estes"){
+        out.no_ally_aid=false;
+        out.ally_aid=role==Role::Support;
+    }
+    out
+}
+
 impl Fit {
     // This [`Fit`] for a build whose first slot the player pinned: it goes
     // without the jungle or World Atlas item that only goes there (rules 9 and
@@ -460,8 +475,16 @@ impl Fit {
         self.support_items && matches!(crate::build_config::base_slug(key), "fleeting_time" | "winter_crown")
     }
 
+    pub(crate) fn with_roam_kit(mut self) -> Self {
+        self.kit_roamer = self.support_items && !self.tank_support && !self.ally_aid;
+        // Roam boots occupy the starter position. A hypothetical Atlas upgrade
+        // must not reserve Spellblade for a support who cannot buy that starter.
+        self.no_starter |= self.kit_roamer;
+        self
+    }
+
     fn off_support_classes(&self, key: &str) -> bool {
-        !self.support_utility(key)
+        !self.kit_roamer && !self.support_utility(key)
             && (self.tank_support || self.aid_support() || (self.support_items && !self.mage))
             && !matches!(
                 crate::item_catalog::category_of(crate::build_config::base_slug(key)),

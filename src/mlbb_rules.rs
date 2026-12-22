@@ -346,6 +346,7 @@ struct Recipient {
     tranquility_until: usize,
     cut_until: usize,
     physical_until: usize,
+    athena_myth: bool,
     athena_owned_until: usize,
     athena_window: usize,
     athena_last_hit: Option<usize>,
@@ -395,6 +396,7 @@ const IMMORTAL_HANDOFF_TICKS: usize = 3;
 
 #[derive(Default)]
 struct RecipientGame {
+    receipt_seed:u64,
     tick: usize,
     units: HashMap<usize, Recipient>,
     deter: HashMap<usize, DeterState>,
@@ -749,9 +751,8 @@ pub(super) fn note_inventory(ctx: &StableSim<'_>) {
         let mut pen = Penetration::default();
         let mut sustain = Sustain::default();
         // Repeated copies of a unique item do not duplicate its unique PEN.
-        let mut seen = std::collections::HashSet::new();
         let keys=p.item_keys();
-        for key in &keys {
+        for (index,key) in keys.iter().enumerate() {
             {
                 sustain.note_for(&key, profile);
                 if let Some(rate) = STAT_SUSTAIN.get().and_then(|stats| stats.get(key)) {
@@ -772,10 +773,13 @@ pub(super) fn note_inventory(ctx: &StableSim<'_>) {
                 }
             }
             let base = base(&key);
-            if !track_penetration || !seen.insert(base.to_owned()) {
+            if !track_penetration || keys[..index].iter().any(|prior| self::base(prior)==base) {
                 continue;
             }
-            if let Some(s) = super::specs().iter().find(|s| s.key == base) {
+            // Immutable catalog only. Career tuning and actual inventories remain live.
+            static BY_KEY:std::sync::OnceLock<HashMap<&'static str,&'static super::Spec>>=std::sync::OnceLock::new();
+            let catalog=BY_KEY.get_or_init(||super::specs().iter().map(|s|(s.key.as_str(),s)).collect());
+            if let Some(s) = catalog.get(base) {
                 let physical = s.stats.get("flat_physical_penetration").copied().unwrap_or(0);
                 pen.flat_ad += crate::original::value(profile, base, "flat_physical_penetration", i64::from(physical)).max(0) as usize;
                 let magic = s.stats.get("flat_magic_penetration").copied().unwrap_or(0);
@@ -826,6 +830,7 @@ pub(super) fn note_inventory(ctx: &StableSim<'_>) {
         }
         let g = r.entry(game).or_default();
         g.tick = ctx.tick();
+        g.receipt_seed=seed;
         g.penetration = entries;
         g.sustain = sustain_entries;
         g.sdk_owner=sdk_owner;
@@ -1045,7 +1050,7 @@ pub(super) fn note_protection(ctx: &StableSim<'_>, id: usize, kind: &str, until:
 }
 /// Called at the verified native damage landing point, after our typed damage
 /// policies. Reaching one HP naturally must not spend Immortality.
-pub(super) fn note_magic_guard(ctx: &StableSim<'_>, id: usize, reduction: usize, duration: usize, cooldown: usize) {
+pub(super) fn note_magic_guard(ctx: &StableSim<'_>, id: usize, myth:bool, reduction: usize, duration: usize, cooldown: usize) {
     let game = crate::heal_shield_power::game_of(ctx);
     let now = ctx.tick();
     RECIPIENTS.with(|state| {
@@ -1057,6 +1062,7 @@ pub(super) fn note_magic_guard(ctx: &StableSim<'_>, id: usize, reduction: usize,
         game.tick = now;
         let unit = game.units.entry(id).or_default();
         unit.athena_owned_until = now.saturating_add(2);
+        unit.athena_myth=myth;
         unit.athena_values = Some((reduction, duration, cooldown));
     });
 }
@@ -1251,7 +1257,10 @@ pub(crate) fn landing_damage(
                 }
                 u.athena_last_hit = Some(now);
                 if now < u.athena_window {
+                    let before=result;
                     result = gain(result, 0, reduction);
+                    crate::purchase_timeline::effect(g.receipt_seed,target,"valkyries_shield",u.athena_myth,
+                        crate::impact::Metric::MagicBlocked,before.saturating_sub(result));
                 }
             }
             if now < u.guardian_until && result > 175 {

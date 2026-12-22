@@ -1806,6 +1806,34 @@ unsafe fn scan_idx_cached(ctx: usize, want: &[u8]) -> Option<u64> {
 // 6th, 3 the 4th of a rare three-long build). A designated athlete
 // (`buy_replace_ctx`'s team gate) gets its pin, everyone else and blank slots
 // [`auto_extra_pick`], since the engine never plans these slots.
+// The game may go straight to a generic 3/4-entry vector, without asking
+// decide_build. Decide all unstarted targets atomically, just once per seat.
+// The existing growth and tier code remains the sole writer.
+unsafe fn smart_opening(ctx:usize, seed:u64, athlete:usize, champion:&str,
+    role:crate::build_config::Role, designate:bool, count:usize,
+    tiers:crate::item_tiers::Rule)->Option<Vec<u64>>{
+    let draft=crate::strategy::draft(seed)?;
+    let side=safe_read_u64(athlete+O_ATHLETE_TEAM)? as usize;
+    let gear=if designate { crate::build_config::gear_for(champion,role) } else { shared_seat_gear(role) };
+    let mut row=vec![None;count];
+    if designate {
+        for (at,key) in row.iter_mut().enumerate(){
+            if let Some(index)=slot_n_catalog_index(champion,at as u8,|name|scan_idx_cached(ctx,name)){
+                *key=Some(catalog_name_at(ctx,index)?);
+            }
+        }
+    }
+    let chosen=crate::strategy::plan(&draft,seed,side,champion,role,row,gear,
+        crate::strategy_ui::mod_final_items(),tiers,|k|scan_idx_cached(ctx,k.as_bytes()).is_some())?;
+    let indices=chosen.iter().map(|k|scan_idx_cached(ctx,k.as_bytes())).collect::<Option<Vec<_>>>()?;
+    if count==6 && (!designate || crate::build_config::pinned_key_raw(champion,5).is_none()){
+        if let Some(lane)=safe_read_u64(athlete+O_ATHLETE_POS){
+            crate::strategy::remember(side,(lane&0xffff_ffff) as usize,chosen[5].clone());
+        }
+    }
+    Some(indices)
+}
+
 unsafe fn extra_slot_pick(
     ctx: usize,
     buyer: Buyer,
@@ -2792,7 +2820,8 @@ unsafe extern "C" fn buy_replace_ctx(saved: *mut u64, rsp_entry: usize) -> u64 {
         // grown (`needs_build_extension`: two VEH reads, true at most once per
         // athlete). The same decision runs in background and on-screen copies
         // of a match, so they converge.
-        if !is_live
+        let flex=crate::strategy::due(athlete);
+        if !is_live && flex.is_none()
             && !crate::build_config::is_test_match(seed_r9)
             && pin_owner(athlete).is_none()
             && !needs_build_extension(athlete)
@@ -2809,7 +2838,7 @@ unsafe extern "C" fn buy_replace_ctx(saved: *mut u64, rsp_entry: usize) -> u64 {
         if memo_inputs.is_none() {
             crate::perf::count(crate::perf::Section::BuyUnmemoizable);
         }
-        if memo_inputs.is_some_and(|inputs| buy_memo_hit(&inputs)) {
+        if flex.is_none() && memo_inputs.is_some_and(|inputs| buy_memo_hit(&inputs)) {
             return 0;
         }
         probe.set(crate::perf::Section::BuyFullPass);
@@ -2898,6 +2927,9 @@ unsafe extern "C" fn buy_replace_ctx(saved: *mut u64, rsp_entry: usize) -> u64 {
         // the build is copied out.
         let tiers_rule = crate::item_tiers::rule();
         let tiers_ctx = rd_u64(rsp_entry + BUY_ENTRY_CTX) as usize;
+        if owned == 0 && crate::match_builds::trace_builds() {
+            crate::match_builds::log(&format!("plan.buy.{champ}"), || format!("{seed_r9} {role:?} context={} player={is_player} route={:?}", crate::strategy::draft(seed_r9).is_some(), read_build(athlete).map(|(_,items)|items.into_iter().map(|i|catalog_name_at(tiers_ctx,i)).collect::<Vec<_>>())));
+        }
         let tiers_put_back = tiers_rule != crate::item_tiers::Rule::AllRadiants
             || TIERS_RULED.load(Ordering::Relaxed);
         // The editor's scope toggle, read once for the four slots below and the
@@ -3070,6 +3102,27 @@ unsafe extern "C" fn buy_replace_ctx(saved: *mut u64, rsp_entry: usize) -> u64 {
                         }
                     }
                 }
+                // A fourth receipt schedules one look at the last untouched
+                // automatic slot. Any manual edit, pin, or unexpected target wins.
+                if let Some(expected)=flex.as_deref().filter(|_|owned==4 && picked==0 && slots.len()==6 &&
+                    !is_training && !crate::multiplayer::active() &&
+                    (!designate || crate::build_config::pinned_key_raw(champ,5).is_none())) {
+                    if let (Some(draft),Some(side),Some(current))=(crate::strategy::draft(seed_r9),
+                            safe_read_u64(athlete+O_ATHLETE_TEAM),
+                            slots.iter().map(|&i|catalog_name_at(ctx,i)).collect::<Option<Vec<_>>>()){
+                        if same_equipment(expected,&current[5]) {
+                            let next=crate::strategy::flex(&draft,seed_r9,side as usize,champ,role,&current,
+                                tiers_rule,|k|scan_idx_cached(ctx,k.as_bytes()).is_some());
+                            if let Some(new)=next.and_then(|k|scan_idx_cached(ctx,k.as_bytes())){
+                                slots[5]=new;
+                                wr_u64(ptr+5*8,new);
+                            }
+                        }
+                    }
+                }
+                let opening=if grow && owned==0 && picked==0 && !is_training && !crate::multiplayer::active() {
+                    smart_opening(ctx,seed_r9,athlete,champ,role,designate,target as usize,tiers_rule)
+                } else {None};
                 let repeated_target = || {
                     slots.iter().enumerate().skip(owned as usize)
                         .any(|(slot, index)| slots[..slot].contains(index))
@@ -3077,7 +3130,7 @@ unsafe extern "C" fn buy_replace_ctx(saved: *mut u64, rsp_entry: usize) -> u64 {
                 // Every simulation grows the native route before its first
                 // purchase. Clean up its automatic repeats then so the
                 // server and viewer do not start with different targets.
-                if grow || is_training || ((is_live || is_player) && repeated_target()) {
+                if opening.is_none() && (grow || is_training || ((is_live || is_player) && repeated_target())) {
                     repair_automatic_targets(ctx, Buyer { athlete, seed: seed_r9 },
                         champ, &mut slots, owned as usize, picked, designate, grow);
                     for (si, &index) in slots.iter().enumerate().skip(owned as usize) {
@@ -3090,6 +3143,11 @@ unsafe extern "C" fn buy_replace_ctx(saved: *mut u64, rsp_entry: usize) -> u64 {
                     // Each new slot's item and how it was come by, for the
                     // Check Tactics panel's test log.
                     let mut picks: Vec<(u64, &'static str)> = Vec::new();
+                    let smart=opening.is_some();
+                    if let Some(planned)=opening {
+                        for &k in &planned[slots.len()..] {picks.push((k,"Smart Build"));}
+                        slots=planned;
+                    }
                     while (slots.len() as u64) < target {
                         let si = slots.len();
                         let buyer = Buyer {
@@ -3107,7 +3165,7 @@ unsafe extern "C" fn buy_replace_ctx(saved: *mut u64, rsp_entry: usize) -> u64 {
                     if slots.len() as u64 > build_len {
                         let old_len = build_len as usize;
                         // Not over a Control pick, which stays where it was put.
-                        if picked == 0 {
+                        if picked == 0 && !smart {
                             reorder_unbought(ctx, champ, &mut slots, owned, designate);
                         }
                         build_len = grow_build(athlete, ptr, cap_now, build_len, &slots);

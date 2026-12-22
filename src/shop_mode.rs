@@ -257,6 +257,26 @@ pub(crate) fn league_start(sim: &StableSim<'_>) -> bool {
         && !crate::multiplayer::active()
 }
 
+// Some career simulations have no match ID and use the host opening
+// wallet. Only opt the planner in. Do not change money, rules or ownership.
+pub(crate) fn career_plan_start(sim: &StableSim<'_>) -> bool {
+    if league_start(sim) {
+        return true;
+    }
+    sim.tick() == 0
+        && sim.sim_origin().is_some_and(|o| {
+            SimOriginKindV1::from_code(o.kind) == Some(SimOriginKindV1::Unknown)
+                && o.match_id == mod_api_stable::SimOriginV1::NONE
+                && o.replay_id == mod_api_stable::SimOriginV1::NONE
+        })
+        && CAREER.ready.load(Ordering::Acquire)
+        && !crate::multiplayer::active()
+        && !crate::build_config::training_requested()
+        && !crate::build_config::is_test_match(crate::role_gear::simulation_seed(sim))
+        && sim.player_count() == 10
+        && (0..10).all(|i| sim.player_at(i).is_some_and(|p| p.gold() == 500 && p.item_count() == 0))
+}
+
 pub(crate) fn before_opening(sim: &StableSim<'_>) {
     if CAREER.ready.load(Ordering::Acquire) || !league_start(sim) {
         return;

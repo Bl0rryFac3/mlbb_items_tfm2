@@ -67,6 +67,7 @@ impl StableItemBuildHook for ConfiguredBuilds {
         if own_team_only {
             own = remember_pinned_build(ctx, &build);
         }
+        crate::match_builds::log("plan.return", || format!("{} {:?} team={} base={:?} targets={:?} pins={:?}",ctx.champion_key(), champion_role(ctx),ctx.team(),base.iter().map(|&i|ctx.item_key(i)).collect::<Vec<_>>(),build.iter().map(|&i|ctx.item_key(i)).collect::<Vec<_>>(),merged.pinned));
         note_for_match_panel(ctx, &build, own.as_deref());
 
         if build.is_empty() || build == base {

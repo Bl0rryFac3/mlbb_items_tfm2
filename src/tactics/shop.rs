@@ -216,6 +216,9 @@ unsafe fn commit(frame: usize, athlete: usize, upgrade: bool) {
     if !(1..=96).contains(&len) || !safe_read_bytes(ptr, len, &mut bytes) {
         return;
     }
+    crate::strategy::receipt(debit.seed,athlete,rd_u64(athlete+O_ATHLETE_TEAM) as u8,
+        (rd_u64(athlete+O_ATHLETE_POS)&0xff) as u8,&debit.key,
+        !upgrade && debit.sale.is_none() && rd_u64(athlete+O_ATHLETE_ITEMS_LEN)==4);
     crate::purchase_timeline::record(debit.seed, crate::purchase_timeline::Purchase {
         tick: 0,
         athlete: rd_u64(athlete + O_ATHLETE_ID),

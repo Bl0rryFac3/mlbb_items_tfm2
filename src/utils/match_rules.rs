@@ -1,11 +1,7 @@
-//! The match rules the mod changes: game settings keys (`setting/game_setting`)
-//! with the mod's numbers, in [`RULES`]; today only the starting gold.
-//!
-//! They are written into the server's settings once per server, before it
-//! creates a match: an asset override was refused (a partial settings file
-//! fails to load), and matches run on the server's own settings anyway. Only
-//! changed keys are listed, so a game update's other changes are not
-//! overwritten.
+//! Match opening rules. An unmodified 0.8.0 career can create its
+//! server snapshot before the settings callback. Keep that snapshot and
+//! the viewer on the same base rule and apply our budget on match start.
+//! Older saves initialized at 250 gold already have the correct budget.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -67,9 +63,12 @@ pub(crate) fn server_started() {
     SYNCED.store(false, Ordering::Relaxed);
 }
 
-// Makes the server's game settings hold the mod's rules. From the server's
-// start and then from its ticks until its settings could be read; one atomic
-// load after that.
+// Do not change the stock setting between snapshot creation and the
+// viewer joining the set. The existing ten-wallet transaction below
+// checks both original match origins. Multiplayer keeps the old path.
+fn use_career_budget(name: &str, held: &Value, multiplayer: bool) -> bool {
+    !multiplayer && name == "start_gold" && held.as_f64() == Some(500.)
+}
 pub(crate) fn sync_server(ctx: &mut StableServerCtx<'_>) {
     if SYNCED.load(Ordering::Relaxed) {
         return;
@@ -85,6 +84,10 @@ pub(crate) fn sync_server(ctx: &mut StableServerCtx<'_>) {
             continue;
         };
         read += 1;
+        if use_career_budget(name, &held, crate::multiplayer::active()) {
+            report.push(format!("{name} kept at {held} until career match start"));
+            continue;
+        }
         let wanted = Value::from(wanted);
         if crate::item_stats::same_setting(&wanted, &held) {
             report.push(format!("{name} is {held} already"));
@@ -107,6 +110,15 @@ pub(crate) fn sync_server(ctx: &mut StableServerCtx<'_>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stock_career_keeps_both_simulations_on_one_baseline() {
+        assert!(use_career_budget("start_gold", &Value::from(500), false));
+        assert!(use_career_budget("start_gold", &Value::from(500.0), false));
+        assert!(!use_career_budget("start_gold", &Value::from(250), false));
+        assert!(!use_career_budget("start_gold", &Value::from(500), true));
+        assert!(!use_career_budget("other", &Value::from(500), false));
+    }
 
     #[test]
     fn pristine_replay_uses_the_same_opening_rule_as_the_server() {

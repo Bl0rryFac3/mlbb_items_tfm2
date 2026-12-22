@@ -1,5 +1,6 @@
 use mod_api_stable::{StableClient, UiEventKindV1};
 use std::sync::Mutex;
+use crate::display_prefs;
 use crate::shop_mode::{self, Mode, Swaps};
 use crate::loadout::{self, Balance, Boots, Rules};
 use crate::strategy_ui::{toggle_off_style_sized, toggle_style_sized};
@@ -22,7 +23,7 @@ fn source() -> String {
     let mut out = format!("{NODE}:empty {{ width:1160px; height:150px;");
     for (i, (name,title,widths)) in [
         ("buy","Shop and equipment",&[150,155,175,175,167][..]),
-        ("swap","Late-game swaps",&[282,282,282]),
+        ("swap","Late-game swaps",&[100,165,114]),
         ("boots","Replace boots",&[210,210,210,210]),
         ("stats","Item balance",&[179,179,120,119,112,123]),
     ].into_iter().enumerate() {
@@ -36,6 +37,7 @@ fn source() -> String {
         let tracks: &[(usize,usize)] = match name {
             "buy" => &[(253,313), (580,529)],
             "stats" => &[(253,490)],
+            "swap" => &[(253,391), (766,343)],
             _ => &[(253,856)],
         };
         for (k, (left, width)) in tracks.iter().enumerate() {
@@ -51,6 +53,15 @@ fn source() -> String {
                 x:{x}px; y:{}px; width:{w}px; height:27px; }}"#,name,j,y+2);
             x += w+4;
         }
+    }
+    out.push_str(r#"#fxlabel:label {
+        @"asset/base/style/main#label"; x:665px; y:34px; width:98px; height:31px;
+        align_y:Center; size:16; text:"Item VFX"; ignore_event:true; }"#);
+    for i in 0..3 {
+        let x=768+i*113;
+        let _=write!(out,r#"#fx{i}:color_selectable {{
+            @"asset/base/style/main#strategy_option";
+            x:{x}px; y:36px; width:110px; height:27px; }}"#);
     }
     out.push_str(r#"#summary:label {
         @"asset/base/style/main#label";
@@ -71,7 +82,9 @@ fn event(ctx: &mut StableClient<'_>) {
     let mut rules = loadout::selected();
     let supported = crate::tactics::shop::swaps_available();
     let index = |prefix: &str| (0..6).find(|i| id.ends_with(&format!("{prefix}{i}")));
-    if let Some(&mode) = index("buy").and_then(|i| MODES.get(i)) {
+    if let Some(&q)=index("fx").and_then(|i|display_prefs::CHOICES.get(i)) {
+        display_prefs::select(q);
+    } else if let Some(&mode) = index("buy").and_then(|i| MODES.get(i)) {
         shop_mode::request(mode);
     } else if let Some(i) = index("buy") {
         match i {
@@ -99,13 +112,13 @@ fn event(ctx: &mut StableClient<'_>) {
 }
 
 pub(super) fn sync(ctx: &mut StableClient<'_>, parent: &str, visible: bool) {
-    type Paint = (Mode, Swaps, Rules, bool, bool, bool);
+    type Paint = (Mode, Swaps, Rules, bool, bool, bool, display_prefs::Quality);
     static PAINTED: Mutex<Option<Paint>> = Mutex::new(None);
     let row = format!("{parent}.{NODE}");
     let fresh = !ctx.ui_exists(&row);
     if fresh {
         if !visible || !ctx.ui_spawn_source(parent, &source()) { return; }
-        for (name, count) in [("buy",5),("swap",3),("boots",4),("stats",6)] {
+        for (name, count) in [("buy",5),("swap",3),("boots",4),("stats",6),("fx",3)] {
             for i in 0..count {
                 ctx.ui_register_path_events(&format!("{row}.{name}{i}"), event);
             }
@@ -119,13 +132,15 @@ pub(super) fn sync(ctx: &mut StableClient<'_>, parent: &str, visible: bool) {
     let supported = crate::tactics::shop::swaps_available() && !multiplayer;
     let policy = if supported { shop_mode::swaps() } else { Swaps::Off };
     let choice = loadout::selected();
-    let look = (mode, policy, choice, locked, supported, multiplayer);
+    let quality=display_prefs::quality();
+    let look = (mode, policy, choice, locked, supported, multiplayer, quality);
     if PAINTED.lock().is_ok_and(|mut prev| prev.replace(look) == Some(look)) && !fresh { return; }
     let mut paint = |node:&str,i:usize,title:&str,selected:bool,disabled:bool| {
         let style = if locked || disabled { toggle_off_style_sized(selected,16) }
             else { toggle_style_sized(selected,16) };
         ctx.ui_set_properties(&format!("{row}.{node}{i}"), &format!(r#"{style} text:"{title}";"#));
     };
+    for (i,title) in ["Low","Medium","High"].into_iter().enumerate(){paint("fx",i,title,i==quality as usize,multiplayer);}
     for (i, m) in MODES.into_iter().enumerate() { paint("buy",i,m.label(),mode==m,false); }
     for (i,(label,on)) in [("Modern boots",choice.modern_boots),("Modern roam",choice.modern_roam),("Potions",choice.potions)].into_iter().enumerate() {
         paint("buy", i+2, &format!("{label} {}", if on {"On"} else {"Off"}), on, multiplayer);

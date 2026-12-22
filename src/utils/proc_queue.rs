@@ -184,18 +184,19 @@ impl ProcQueue {
     }
 
     // Lands the procs whose delay has run out. Call once per `update`.
-    pub(crate) fn update(&mut self, ctx: &mut StableSim<'_>, player: usize, impact: Option<&str>) {
+    pub(crate) fn update(&mut self, ctx: &mut StableSim<'_>, player: usize, impact: Option<&str>) -> (usize,usize) {
         if self.pending.is_empty() {
-            return;
+            return (0,0);
         }
         let Some(caster) = ctx
             .get_player(player)
             .and_then(|player_ref| player_ref.champion())
             .map(|champion| champion.id())
         else {
-            return;
+            return (0,0);
         };
-
+        let mut count=0;
+        let mut lost=0usize;
         let mut landed = Vec::new();
         self.pending.retain_mut(|hit| {
             if !target_still_valid(ctx, hit.target) {
@@ -226,7 +227,14 @@ impl ProcQueue {
                     }
                 }
                 ctx.deal_damage(caster, hit.target, physical, magic, AttackTypeV1::Item);
+                // This is immediate health loss only. Ignore overkill, shields
+                // and unobservable targets rather than crediting raw damage.
+                if let Some(after)=ctx.get_entity(hit.target).map(|e|e.hp().0) {
+                    lost=lost.saturating_add(hp.saturating_sub(after).min(physical.saturating_add(magic)));
+                }
+                count+=usize::from(physical!=0 || magic!=0);
             }
         }
+        (count,lost)
     }
 }

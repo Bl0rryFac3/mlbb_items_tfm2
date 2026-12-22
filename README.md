@@ -1,18 +1,31 @@
-# MLBB Items v1.13.1
+# MLBB Items v1.14.0
 
 MLBB Items brings Mobile Legends equipment to **Teamfight Manager 2 v0.8.0** on Windows. Plan six-slot builds, adjust item stats and passives, and choose how junglers gear up in your career.
 
+> **If you use MLBB Heroes**
+>
+> Watching a match and simulating it in the background can give you different fights, purchases or even a different winner. This can affect the actual match. Back up your save before updating.
+
 > **Replay warning**
 >
-> Saved replays can show different purchases, fights or even the wrong winner. Use the original Match Result for the winner. In a replay, open **Purchase Timeline → Original match** to check what was bought.
+> Saved replays can also show the wrong purchases, fights or winner. Go by the original Match Result. To check what was bought, open **Purchase Timeline → Original match** in the replay.
 
-## What's fixed in v1.13.1
+## What's new in v1.14.0
 
-- Fixed a bug where neither team bought items in the first match of a new career. You can go straight from the schedule to the match without saving and going back to the main menu.
-- Fixed a case where players started with 500 G in the background and 250 G when you watched. Both now start with 250 G in standard career matches.
-- Immortality, Cursed Helmet, Molten Essence and Glowing Wand now use the same effect timers in watched and simulated matches.
+- **Smart Builds** now takes the champion, lane and both teams into account. Johnson can still build defense in gold lane. Layla can keep Haas’s Claws and Berserker’s Fury when she roams. Pinned items and purchases you make in Control still take priority.
+- **Item Impact Report** shows what your items did during a match. Check who revived with Immortality, how much damage an item dealt or how much defense Thunder Belt added.
+- **Item Info** lets you compare equipment, save favorites and find items from your last watched match. Search also suggests close matches.
+- **Item VFX** lets you cut down on the effects you see during fights.
+- Fixed a case where the first match of a new Manager career could start with different amounts of gold depending on whether you watched or simulated it.
 
-If you also use **MLBB Heroes v3.11.0**, watched and simulated matches can still play out differently. This update only covers the item side.
+## Install or update
+
+1. Download `MLBB_Items_TFM2_0.8.0_v1.14.0_Windows.zip` from Releases.
+2. Close the game. Back up your save and presets, then move the old `mlbb_items` folder out of `mods`.
+3. Extract the ZIP so you have `mods/mlbb_items/mod.mod_info`.
+4. Disable Riot Items, enable **MLBB Items** and restart the game. Check that the **Mods** column shows **Match** before loading your career.
+
+MLBB Heroes is optional. Buy Anywhere is already included in the shop settings. Leave the separate Buy Anywhere mod disabled.
 
 ## Item balance
 
@@ -106,7 +119,9 @@ Turn on late-game swaps first. Then choose **Off**, **Marksmen only**, **Damage 
 
 A champion can sell one pair of finished boots in addition to the regular swap. The new item takes the boots slot. A marksman might buy Windtalker for movement and critical chance, Malefic Roar against armor or Sea Halberd against healing. Pinned equipment, Roam boots and Retribution boots stay protected. Boots replacement defaults to Off. All swaps are disabled in multiplayer.
 
-## Check purchases
+## Purchases and item effects
+
+Open **Match Result → Purchase Timeline → Item Impact**. Filter by team or champion. Upgrading an item keeps its effects in the same total. For anti-heal, the report counts hits on champions. It doesn’t estimate how much healing was prevented. Older matches can still show purchases without an impact report.
 
 Open **Match Result → Purchase Timeline → Swaps only** to see what was sold, why the champion switched, the refund and how much gold they paid. In one match, Sniper sold Swift Boots for 160 G and paid 865 G for Sea Halberd after the refund.
 
@@ -115,13 +130,6 @@ Item Stats counts both exchanges. Build Stats shows the final six slots. A saved
 ## Purchase rules
 
 Open **Options → Competition → Shop and equipment** to choose when champions can buy. **Fountain Only** follows the game's usual shop rules and is the default. **Buy Anywhere** lets champions buy components and finish equipment away from base, including during fights. Your choice is saved with the career and takes effect from the next match.
-
-## Install or update
-
-1. Download `MLBB_Items_TFM2_0.8.0_v1.13.1_Windows.zip` from Releases.
-2. Close the game and back up your save and any MLBB Items presets you want to keep.
-3. Move your old `mlbb_items` folder out of `mods`, then extract the ZIP so you have `mods/mlbb_items/mod.mod_info`.
-4. Start the game, disable Riot Items, enable **MLBB Items**, and restart. Check that the **Mods** column shows **Match** when you load a career.
 
 ## Restored Legacy equipment
 
@@ -142,7 +150,7 @@ The badge carries over to upgraded boots.
 
 ## Plan builds and check results
 
-Pin up to six items per champion and role. Smart Builds fills open slots. **Force Jungle First** prioritizes the active jungle gear, while **Force Roam Boots First** prioritizes Support footwear. The **Build Planner** previews the first purchase and first completed item, flags skipped or moved pins, and lets you save alternate builds. Classic-only pins are available again when you switch back to Classic Jungle.
+Pin up to six items per champion and role. Smart Builds fills open slots in solo career games. A roamer who heals allies can prioritize Flask of the Oasis. Thamuz can still pick up War Axe and Corrosion Scythe when he roams. The game still decides who plays each lane. **Force Jungle First** prioritizes the active jungle gear, while **Force Roam Boots First** prioritizes Support footwear. The **Build Planner** previews the first purchase and first completed item, flags skipped or moved pins, and lets you save alternate builds. Classic-only pins are available again when you switch back to Classic Jungle.
 
 In career matches, save post-draft pins in **Tactics → Builds** before starting the match. Choose **Apply To All Players** to apply the saved builds to champions on both teams.
 
@@ -152,7 +160,13 @@ In **Training → 5v5 Composition Test → Tactics → Builds**, set up six slot
 
 ## Browse and tune equipment
 
-Open **Game Info → Item Info** for stats, passives, and recipes. Search for a name to see matching items together. If the search box drops letters, paste the name. **Clear** brings back the full tier list. Use **Legacy** to browse older equipment or check whether a jungle item requires Classic mode. Forged components give you alternate recipe routes. Mythical items have purple frames, and you can set how many a build can use under **Options → Competition → Item Rules**.
+In **Game Info → Item Info**, click **Compare** on an item and hover over another one. The comparison uses your current stats and the gold cost of each purchase step. Click **Unpin** when you’re done.
+
+**Favorites** uses the same list as Build Planner. **Recent** shows equipment bought in the last match you watched this session. You can click **Favorite** or **Compare** straight after typing. Both Item Info and Build Planner point out shared passives on certain pairs. You can still equip them together.
+
+Set **Item VFX** under **Options → Competition**. **High** keeps all effects. **Medium** cuts back on frequent hits. **Low** hides more bursts while keeping key defensive and execution effects. This setting only changes what you see and saves on this computer.
+
+Search for a name to see matching items together. If you miss a letter, check the suggestions. **Clear** brings back the full tier list. Use **Legacy** to browse older equipment or check whether a jungle item requires Classic mode. Forged components give you alternate recipe routes. Mythical items have purple frames, and you can set how many a build can use under **Options → Competition → Item Rules**.
 
 Open **Options → Competition → Item Patcher Settings** to adjust stats or edit supported passive values for your career. The two switches at the top are saved separately in each career.
 

@@ -118,20 +118,105 @@ pub(super) fn matches_item(key: &str, name: &str, query: &str) -> bool {
     })
 }
 
+// If the native text box loses a letter, still find a single missing
+// character in one word. Exact searches and pasted names always win.
+fn near_word(word:&str,name:&str)->bool {
+    let word=word.as_bytes();
+    if word.len()<4 || word.len()>64 || !word.is_ascii() {return false}
+    name.as_bytes().windows(word.len()+1).any(|window|{
+        let n=window.iter().zip(word).take_while(|(a,b)|a==b).count();
+        window[n+1..]==word[n..]
+    })
+}
+fn near_match(query:&str,key:&str,name:&str)->bool{
+    let mut skipped=false;
+    let name=name.to_lowercase();
+    query.split_whitespace().all(|word|{
+        if matches_item(key,&name,word){return true}
+        if skipped || ["legacy","favorites","recent","eligible"].contains(&word) {return false}
+        skipped=true;
+        near_word(word,key)||near_word(word,&name)
+    })
+}
+
+#[test]
+fn one_missing_letter_never_bypasses_a_filter() {
+    assert!(near_match("genus", "genius_wand", "Genius Wand"));
+    assert!(!near_match("gnus", "genius_wand", "Genius Wand"));
+    assert!(!near_match("genus legacy", "genius_wand", "Genius Wand"));
+    assert!(!near_match("wan", "boot", "Boots"));
+}
+
+// React to real edits immediately. Keep the slow polling fallback for hosts
+// that only emit TextEditComplete after the native input loses focus.
+static SEARCH_DIRTY:std::sync::atomic::AtomicBool=std::sync::atomic::AtomicBool::new(false);
+static SEARCH_EVENTS:super::Registered=super::Registered::new(search_edit);
+static CLEAR_EVENTS:super::Registered=super::Registered::new(clear_search);
+static FILTER_EVENTS:super::Registered=super::Registered::new(legacy_filter);
+fn inside(rect: Option<(f32, f32, f32, f32)>, (x, y): (f32, f32)) -> bool {
+    rect.is_some_and(|(left, top, w, h)| x >= left && y >= top && x < left+w && y < top+h)
+}
+
+fn completes_by_key(key: &str) -> bool {
+    matches!(key, "Enter" | "NumpadEnter" | "Return" | "Tab" | "Escape" | "Esc")
+}
+
+fn search_edit(ctx: &mut StableClient<'_>) {
+    let Some(event) = ctx.ui_current_event() else { return };
+    if matches!(event.kind, Some(UiEventKindV1::Changed | UiEventKindV1::TextEditComplete)) {
+        SEARCH_DIRTY.store(true, Ordering::Relaxed);
+    }
+    // The 0.8.0 text box consumes the first left click and emits only
+    // TextEditComplete, on release. By then the button is already up.
+    if event.kind != Some(UiEventKindV1::TextEditComplete)
+        || ctx.input_events().iter().any(|e| completes_by_key(&e.key))
+    { return }
+    let Some(data) = event.path.strip_suffix(".mlbb_item_search.query") else { return };
+    let Some(point) = super::match_builds::cursor(ctx) else { return };
+    let pane = format!("{data}.item_detail.{RECIPE_PANE}");
+    if !inside(ctx.ui_node_rect(&pane), point) || !site_visible(ctx, &pane) { return }
+    for body in ["body0", "body1"] {
+        for tool in ["fav", "pin"] {
+            let path = format!("{pane}.{body}.{tool}");
+            if inside(ctx.ui_node_rect(&path), point) && site_visible(ctx, &path) {
+                // Native Click and edit completion share one pending slot.
+                // Prefer the native action when the host delivered both.
+                if let Ok(mut pending) = TOOL.lock() { pending.get_or_insert(path); }
+                return;
+            }
+        }
+    }
+}
+
+fn active_tool<'a>(event: &'a str, pane: &str, alternate: bool) -> Option<&'a str> {
+    let body = if alternate { ".body1." } else { ".body0." };
+    let tool = event.strip_prefix(pane)?.strip_prefix(body)?;
+    matches!(tool, "fav" | "pin").then_some(tool)
+}
+
+static TOOL:Mutex<Option<String>>=Mutex::new(None);
+static TOOL_EVENTS:super::Registered=super::Registered::new(tool_event);
+fn tool_event(ctx:&mut StableClient<'_>){
+    let Some(event)=ctx.ui_current_event() else{return};
+    if matches!(event.kind,Some(UiEventKindV1::Click)|None){
+        if let Ok(mut pending)=TOOL.lock(){*pending=Some(event.path.to_owned());}
+    }
+}
+
 fn legacy_filter(ctx: &mut StableClient<'_>) {
     let Some(event) = ctx.ui_current_event() else { return };
     if !matches!(event.kind, Some(UiEventKindV1::Click) | None) {
         return;
     }
-    let Some(bar) = event.path.strip_suffix(".legacy") else { return };
+    let Some((bar,filter))=event.path.rsplit_once('.') else{return};
+    if !matches!(filter,"legacy"|"favorites"|"recent"){return;}
     let query = format!("{bar}.query");
     let before = ctx.ui_text_edit_text(&query).unwrap_or_default();
-    let toggled = if before.split_whitespace().any(|word| word.eq_ignore_ascii_case("legacy")) {
-        before.split_whitespace().filter(|word| !word.eq_ignore_ascii_case("legacy")).collect::<Vec<_>>().join(" ")
-    } else {
-        format!("{} legacy", before.trim()).trim().to_owned()
-    };
+    let mut words=before.split_whitespace().filter(|word|!["legacy","favorites","recent"].contains(&word.to_ascii_lowercase().as_str())).collect::<Vec<_>>();
+    if !before.split_whitespace().any(|word| word.eq_ignore_ascii_case(filter)){words.push(filter);}
+    let toggled=words.join(" ");
     ctx.ui_set_text_edit_text(&query, &toggled);
+    SEARCH_DIRTY.store(true,Ordering::Relaxed);
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -172,6 +257,8 @@ impl Viewport {
 struct Detail {
     key: String,
     width: u32,
+    reference:Option<String>,
+    favorite:bool,
     stats: Vec<String>,
     price: Option<usize>,
     tier: usize,
@@ -208,7 +295,7 @@ impl Detail {
         let base = key.strip_prefix("mythical_").unwrap_or(key);
         let (_, _, base_tier, _, _) = crate::mlbb::catalog_rows().find(|row| row.0 == base)?;
         Some(Self {
-            key: key.to_owned(), width, rows, effect,
+            key: key.to_owned(), width, rows, effect,reference:None,favorite:false,
             price: super::item_spend::step_price(key),
             tier: if key == base { base_tier } else { 5 },
             stats: super::match_builds::catalog_stat_lines(key),
@@ -219,6 +306,9 @@ impl Detail {
 #[derive(Default)]
 struct RecipePane {
     selected: Option<Detail>,
+    reference:Option<String>,
+    favorites:std::collections::BTreeSet<String>,
+    filter_dirty:bool,
     visible_before: Option<Vec<(String, bool)>>,
     viewport: Option<Viewport>,
     alternate: bool,
@@ -285,21 +375,35 @@ fn recipe_source(id: &str, detail: &Detail) -> String {
     let name_width = width.saturating_sub(165);
     let cost_x = width.saturating_sub(110);
     let icon_sheet = crate::strategy_ui::ICON_SHEET;
-    let header_height = 48;
+    let mut header_height = 48;
+    let key = &detail.key;
+    let tier = if detail.key.starts_with("mythical_") { "Mythical".to_owned() } else { format!("Tier {}", detail.tier) };
+    let price = detail.price.map(|amount| format!(" · {amount} G")).unwrap_or_default();
+    let button_w=(width/4).min(106);
+    let summary_w=width.saturating_sub(58+button_w*2);
+    let mut rows = format!(r##"
+        #summary_icon:image {{ width:36px; height:36px; source:"{icon_sheet}"; rect_tag:"{key}"; ignore_event:true; }}
+        #summary:label {{ @"asset/base/style/main#label"; x:42px; width:{summary_w}px;
+            height:36px; size:16; align_y:Center; color:#d6b76dff; ignore_event:true;
+            fit_width:true; text:"{tier}{price}";
+        }}
+    "##);
+    for (i,(id,title,active)) in [
+        ("pin",if detail.reference.is_some(){"Unpin"}else{"Compare"},detail.reference.is_some()),
+        ("fav",if detail.favorite{"Unfavorite"}else{"Favorite"},detail.favorite)
+    ].into_iter().enumerate(){
+        let x=width.saturating_sub((2-i as u32)*(button_w+5));
+        let style=if active{"primary_button"}else{"tertiary_button"};
+        let text=super::button_text(title,14,false);
+        let _=write!(rows,r#"#{id}:color_icon_button {{@"asset/base/style/main#{style}"; x:{x}px; y:1px; width:{button_w}px; height:33px; {text}}}"#);
+    }
+    if let Some(first)=&detail.reference {
+        header_height+=super::compare::table(&mut rows,first,key,width);
+    }
     let stat_height = detail.stats.len() as u32 * LINE_H;
     let effect_height = effect_height(&detail.effect, width);
     let effect_y = header_height + stat_height + if stat_height > 0 && effect_height > 0 { 12 } else { 0 };
     let mut y = effect_y + effect_height;
-    let key = &detail.key;
-    let tier = detail.tier;
-    let price = detail.price.map(|amount| format!(" · {amount} G")).unwrap_or_default();
-    let mut rows = format!(r##"
-        #summary_icon:image {{ width:36px; height:36px; source:"{icon_sheet}"; rect_tag:"{key}"; ignore_event:true; }}
-        #summary:label {{ @"asset/base/style/main#label"; x:48px; width:{name_width}px;
-            height:36px; size:16; align_y:Center; color:#d6b76dff; ignore_event:true;
-            text:"Tier {tier}{price}";
-        }}
-    "##);
     if stat_height > 0 {
         let _ = write!(rows, r##"#stats:label {{
           @"asset/base/style/main#label"; y:{header_height}px; width:{width}px; height:{stat_height}px;
@@ -432,6 +536,7 @@ fn clear_search(ctx: &mut StableClient<'_>) {
     if !matches!(event.kind, Some(UiEventKindV1::Click) | None) { return; }
     if let Some(bar) = event.path.strip_suffix(".clear") {
         ctx.ui_set_text_edit_text(&format!("{bar}.query"), "");
+        SEARCH_DIRTY.store(true,Ordering::Relaxed);
     }
 }
 
@@ -447,12 +552,21 @@ fn prepare_search(ctx: &mut StableClient<'_>, contents: &str) -> Option<String> 
         }
         let x = (x - parent.0).max(0.0);
         let y = (y - parent.1).max(0.0);
-        let input_width = width - 427.0;
-        let count_x = width - 421.0;
+        let filters=width>=820.;
+        let extra=if filters {228.}else{0.};
+        let input_width = width - 427.0-extra;
+        let count_x = width - 421.0-extra;
         let clear_x = width - 247.0;
         let clear_style = super::button_text("Clear", 14, false);
         let button_x = width - 127.0;
         let style = super::button_text("Legacy", 14, false);
+        let mut tools=String::new();
+        if filters {
+            for (id,title,left)in [("favorites","Favorites",width-475.),("recent","Recent",width-361.)] {
+                let inner=super::button_text(title,14,false);
+                tools+=&format!(r#"#{id}:color_icon_button {{@"asset/base/style/main#tertiary_button";x:{left:.0}px;width:108px;height:34px;{inner}}}"#);
+            }
+        }
         let source = format!(r#"{SEARCH_BAR}:empty {{
             x:{x:.0}px; y:{y:.0}px; width:{width:.0}px; height:36px;
             #query:text_edit {{
@@ -463,9 +577,10 @@ fn prepare_search(ctx: &mut StableClient<'_>, contents: &str) -> Option<String> 
             }}
             #count:label {{
                 @"asset/base/style/main#label";
-                x:{count_x:.0}px; width:168px; height:34px; size:16;
+                x:{count_x:.0}px; width:168px; height:34px; size:16; fit_width:true;
                 align_y:Center; align_x:Center; ignore_event:true; text:"";
             }}
+            {tools}
             #clear:color_icon_button {{
                 @"asset/base/style/main#tertiary_button";
                 x:{clear_x:.0}px; width:110px; height:34px; visible:false; {clear_style}
@@ -479,8 +594,12 @@ fn prepare_search(ctx: &mut StableClient<'_>, contents: &str) -> Option<String> 
             return None;
         }
         ctx.ui_set_properties(&path, &format!("y:{:.0}px; height:{:.0}px;", y + 44.0, height - 44.0));
-        ctx.ui_register_path_events(&format!("{bar}.legacy"), legacy_filter);
-        ctx.ui_register_path_events(&format!("{bar}.clear"), clear_search);
+        for id in ["legacy","favorites","recent"] {
+            let path=format!("{bar}.{id}");
+            if ctx.ui_exists(&path){FILTER_EVENTS.register(ctx,&path);}
+        }
+        CLEAR_EVENTS.register(ctx,&format!("{bar}.clear"));
+        SEARCH_EVENTS.register(ctx,&format!("{bar}.query"));
     }
     Some(bar)
 }
@@ -527,7 +646,11 @@ impl RecipePane {
                 (crate::mlbb::catalog_recipe(&key).is_some()).then(|| (path, key, name.unwrap_or_default()))
             }).collect();
         }
-        if query != self.query || rebuilt {
+        if rebuilt {
+            self.favorites=crate::build_library::Library::load().map(|l|l.favorites().clone()).unwrap_or_default();
+        }
+        if query != self.query || rebuilt || self.filter_dirty {
+            self.filter_dirty=false;
             let active = !query.trim().is_empty();
             if rebuilt || !active {
                 if let Some(grid) = self.grid.take() { grid.restore(ctx, contents); }
@@ -539,8 +662,15 @@ impl RecipePane {
             let mut bottom = 0;
             self.query = query;
             self.filtered.clear();
+            let words=self.query.to_lowercase();
+            let fav=words.split_whitespace().any(|w|w=="favorites");
+            let recent=words.split_whitespace().any(|w|w=="recent");
+            let typed=words.split_whitespace().filter(|w|!matches!(*w,"favorites"|"recent")).collect::<Vec<_>>().join(" ");
+            let last=if recent {super::purchases::recent_items()}else{Default::default()};
+            let allowed=|k:&String|(!fav||self.favorites.contains(k))&&(!recent||last.contains(k));
+            let similar= !typed.is_empty() && !self.cards.iter().any(|(_,k,n)|allowed(k)&&matches_item(k,n,&typed));
             for (path, key, name) in &self.cards {
-                let show = matches_item(key, name, &self.query);
+                let show=allowed(key) && if similar {near_match(&typed,key,name)}else{matches_item(key,name,&typed)};
                 ctx.ui_set_visible(path, show);
                 if !show {
                     self.filtered.push(path.clone());
@@ -559,7 +689,7 @@ impl RecipePane {
             }
             if let Some(bar) = search {
                 ctx.ui_set_visible(&format!("{bar}.clear"), active);
-                let label = result_label(matches);
+                let label = if similar && matches>0 {format!("{matches} similar")}else if recent && last.is_empty(){"No recent buys".into()}else{result_label(matches)};
                 ctx.ui_set_text(&format!("{bar}.count"), &label);
             }
         }
@@ -608,6 +738,10 @@ impl RecipePane {
         let path = format!("{pane}.{id}");
         if !ctx.ui_spawn_source(pane, &recipe_source(id, &detail)) {
             return false;
+        }
+        for id in ["pin","fav"] {
+            let path=format!("{path}.{id}");
+            if ctx.ui_exists(&path){TOOL_EVENTS.register(ctx,&path);}
         }
         let stats_ok = detail.stats.is_empty() || ctx.ui_set_text(&format!("{path}.stats"), &detail.stats.join("\n"));
         let effect_ok = detail.effect.is_empty() || ctx.ui_set_text(&format!("{path}.effect"), &detail.effect);
@@ -659,7 +793,7 @@ impl RecipePane {
         }
     }
 
-    fn sync(&mut self, ctx: &mut StableClient<'_>, contents: &str, refresh: bool) {
+    fn sync(&mut self, ctx: &mut StableClient<'_>, contents: &str, refresh: bool, event: Option<&str>) {
         let Some(data) = contents.strip_suffix(".item_list.contents") else { return };
         let detail = format!("{data}.item_detail");
         let pane = format!("{detail}.{RECIPE_PANE}");
@@ -687,7 +821,24 @@ impl RecipePane {
             return;
         }
         self.blank_detail(ctx, &detail, false);
-        let changed = self.selected.as_ref().is_none_or(|selected| selected.key != key);
+        let mut changed = self.selected.as_ref().is_none_or(|selected| selected.key != key);
+        let action = event.filter(|_| !changed)
+            .and_then(|path| active_tool(path, &pane, self.alternate));
+        if let (Some(event),Some(old))=(action,&self.selected){
+            if event == "pin" {
+                self.reference=if self.reference.is_none(){Some(old.key.clone())}else{None};
+                changed=true;
+            }else if event == "fav"{
+                if let Ok(mut library)=crate::build_library::Library::load(){
+                    library.toggle_favorite(&old.key);
+                    if library.save().is_ok(){
+                        self.favorites=library.favorites().clone();
+                        changed=true;
+                        self.filter_dirty=true;
+                    }
+                }
+            }
+        }
         if changed || refresh {
             let Some(view) = Viewport::read(ctx, &detail) else {
                 self.restore(ctx, &detail, &pane);
@@ -699,10 +850,13 @@ impl RecipePane {
                 crate::jungle_mode::current().code(),
             );
             if changed || self.viewport != Some(view) || self.appearance.as_ref() != Some(&appearance) {
-                let Some(model) = Detail::read(&key, view.width) else {
+                let Some(mut model) = Detail::read(&key, view.width) else {
                     self.restore(ctx, &detail, &pane);
                     return;
                 };
+                model.favorite=self.favorites.contains(&key);
+                model.reference=self.reference.clone();
+                if self.reference.as_deref().is_some_and(|v| v!=key){model.stats.clear();}
                 if !self.draw(ctx, &detail, &pane, view, model) {
                     self.restore(ctx, &detail, &pane);
                     return;
@@ -756,12 +910,15 @@ pub(crate) fn sync(ctx: &mut StableClient<'_>) {
             }
         }
     }
+    // Consume even if the page just closed or the selection was filtered out.
+    let event = TOOL.lock().ok().and_then(|mut slot| slot.take());
+    let edited=SEARCH_DIRTY.swap(false,Ordering::Relaxed);
     for (path, recipe) in cached.iter_mut() {
         let refresh = frame % 6 == 0;
-        if refresh {
+        if refresh || edited || recipe.filter_dirty {
             recipe.filter_visible_catalog(ctx, path, frame % 60 == 0);
         }
-        recipe.sync(ctx, path, refresh);
+        recipe.sync(ctx, path, refresh, event.as_deref());
     }
 }
 
@@ -1069,6 +1226,13 @@ mod search_tests {
     use super::*;
 
     #[test]
+    fn search_recovers_a_single_lost_letter(){
+        assert!(near_match("genus","genius_wand","Genius Wand"));
+        assert!(near_match("mythcal wand","mythical_genius_wand","Mythical Genius Wand"));
+        assert!(!near_match("zzzz","genius_wand","Genius Wand"));
+        assert!(!near_match("gnus","genius_wand","Genius Wand"));
+    }
+    #[test]
     fn results_fit_native_area_and_wrap_without_overlap() {
         for width in [520, 900, 1082, 1600] {
             let mut previous = None;
@@ -1097,5 +1261,36 @@ mod search_tests {
         assert_eq!(result_label(0), "No items found");
         assert_eq!(result_label(1), "1 item");
         assert_eq!(result_label(2), "2 items");
+    }
+}
+
+#[cfg(test)]
+mod focus_tests {
+    use super::*;
+
+    #[test]
+    fn focus_release_requires_a_real_hit() {
+        let rect = Some((1754., 225., 101., 33.));
+        assert!(inside(rect, (1812., 240.)));
+        assert!(!inside(rect, (1430., 656.)));
+        assert!(!inside(rect, (1855., 240.)));
+        assert!(!inside(None, (1812., 240.)));
+    }
+
+    #[test]
+    fn dismiss_keys_never_toggle_a_favorite() {
+        for key in ["Enter", "Escape", "NumpadEnter", "Tab"] {
+            assert!(completes_by_key(key));
+        }
+        assert!(!completes_by_key("G"));
+    }
+
+    #[test]
+    fn actions_stay_in_the_current_body_and_catalog() {
+        assert_eq!(active_tool("cat.body1.fav", "cat", true), Some("fav"));
+        assert_eq!(active_tool("cat.body0.pin", "cat", false), Some("pin"));
+        assert_eq!(active_tool("cat.body1.fav", "cat", false), None);
+        assert_eq!(active_tool("cat.body1.fav", "popup", true), None);
+        assert_eq!(active_tool("cat.body1.stats", "cat", true), None);
     }
 }

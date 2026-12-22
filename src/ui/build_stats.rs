@@ -836,8 +836,17 @@ fn draw_plan(
         Some((low, high)) => format!("Estimated equipment route cost: {low}–{high} G. AI choices excluded."),
         None => "Some draft pins have no known route price.".into(),
     };
+    let shared_warning=ordered.iter().enumerate().find_map(|(i,a)| {
+        let key=a.as_deref()?;
+        ordered[i+1..].iter().flatten().find_map(|b| super::compare::shared(key,b))
+    });
     let estimate = if boot_conflict { "No footwear slot. Clear a pin to equip Retribution." } else { &gold };
-    body.push_str(&label("est", 30, 578, 1080, estimate, 14));
+    if let Some(note)=shared_warning.filter(|_|!boot_conflict){
+        body.push_str(&label("est",30,578,530,estimate,14));
+        body.push_str(&label("shared_effect",565,578,545,note,14));
+    } else {
+        body.push_str(&label("est", 30, 578, 1080, estimate, 14));
+    }
     if let Some(error) = invalid {
         body.push_str(&label("plan_problem", 30, 606, 1060, error, 15));
     } else if let Some(key) = row.slots.get(state.selected_slot).and_then(Option::as_ref) {

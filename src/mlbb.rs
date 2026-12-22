@@ -2,6 +2,7 @@
 //! TFM2 has no mana pool or manual item button: all substitutions are documented.
 use crate::{refresh_buff, ticks, ProcQueue};
 use crate::mlbb_vfx as visuals;
+use crate::impact::Metric;
 use crate::passive_presets::{self, Preset};
 use mod_api_stable::*;
 use serde::Deserialize;
@@ -226,6 +227,11 @@ fn class_of(ctx: &StableSim<'_>, id: usize) -> Option<crate::champion_traits::Cl
 }
 
 impl MlbbItem {
+    fn impact(&self, sim:&StableSim<'_>, holder:usize, metric:Metric, count:usize) {
+        crate::purchase_timeline::effect(crate::role_gear::simulation_seed(sim),holder,
+            self.spec.key.as_str(),self.upgraded,metric,count);
+    }
+
     pub(crate) fn bonus_equipment_hp(ctx: &StableSim<'_>, id: usize) -> usize {
         crate::patches::live::equipment_flat(ctx, &rules::inventory(ctx, id), "hp")
     }
@@ -314,6 +320,7 @@ impl MlbbItem {
                 recovery.needs_shield = !rules::shield(ctx, id, amount, ticks(self.tune("shield_time", 3.)));
             }
             let incomplete = recovery.needs_hp || recovery.needs_shield;
+            if !incomplete { self.impact(ctx,id,Metric::Recovery,1); }
             if now == recovery.due || !incomplete || now == recovery.expires {
                 crate::tactics::heal_shield::immortality_status(|| format!(
                     "MLBB Immortality recovery: unit={id} tick={now} hp_ok={} shield_ok={}",
@@ -857,10 +864,12 @@ impl StableItem for MlbbItem {
             }
 
             "berserkers_fury" if basic && crit => {
+                self.impact(ctx,caster,Metric::Crit,1);
                 fixed = self.power(*damage as f64 * self.tune("true_damage", 12.) / 100.);
                 *damage += *damage * self.tune("crit_damage", 30.) as usize / 100;
             }
             "blade_of_despair" if champ && hp * 2 < max => {
+                self.impact(ctx,caster,Metric::Despair,1);
                 *damage += *damage * self.power(self.tune("damage_bonus", 25.)) / 100;
                 self.buff(ctx, caster, "despair", BuffV1::default(), 2.);
             }
@@ -956,6 +965,7 @@ impl StableItem for MlbbItem {
                 }, self.tune("slow_time", 1.5));
             }
             "golden_staff" if basic && !crit && repeats == 3 => {
+                self.impact(ctx,caster,Metric::ExtraAttack,1);
                 self.buff(
                     ctx,
                     caster,
@@ -1002,6 +1012,7 @@ impl StableItem for MlbbItem {
                 );
             }
             "deadly_blade" if basic && champ => {
+                self.impact(ctx,caster,Metric::AntiHeal,1);
                 self.buff(
                     ctx,
                     target,
@@ -1024,6 +1035,7 @@ impl StableItem for MlbbItem {
                     },
                     self.tune("lifebane_time", 3.),
                 );
+                if champ {self.impact(ctx,caster,Metric::AntiHeal,1);}
                 if self.spec.key == "sea_halberd" && champ
                     && Self::bonus_equipment_hp(ctx, target) > Self::bonus_equipment_hp(ctx, caster)
                 {
@@ -1149,10 +1161,10 @@ impl StableItem for MlbbItem {
                     .or_default()
                     .gain(now, 1, cap, ticks(duration), 0);
                 const NAME: &str = "mlbb_shared_magic_shred";
-                rules::strongest_buff(ctx, target, NAME, BuffV1 {
+                if rules::strongest_buff(ctx, target, NAME, BuffV1 {
                     magic_resistance: -(n as i32 * reduction),
                     ..BuffV1::timed(NAME, ticks(duration))
-                }, |buff| -buff.magic_resistance);
+                }, |buff| -buff.magic_resistance) { self.impact(ctx,caster,Metric::Shred,n*reduction.max(0) as usize); }
             }
             "disaster_truncheon" if skill && dt == DamageTypeV1::Ap && champ => {
                 const NAME: &str = "mlbb_shared_magic_shred";
@@ -1167,6 +1179,7 @@ impl StableItem for MlbbItem {
                 }
             }
             "evil_hunter" if basic && champ => {
+                self.impact(ctx,caster,Metric::AntiHeal,1);
                 self.buff(ctx, target, "lifebane", BuffV1 { heal_reduce: 40, ..Default::default() },
                     self.tune("lifebane_time", 2.));
             }
@@ -1176,7 +1189,9 @@ impl StableItem for MlbbItem {
                 let gate = self.tune("stack_gate", 0.4);
                 let n = self.target_stacks.entry(target).or_default()
                     .gain(now, 1, cap, ticks(duration), ticks(gate));
-                self.slow(ctx, target, n as i32 * self.tune("slow_per_stack", 10.) as i32, duration);
+                let percent=n as i32 * self.tune("slow_per_stack", 10.) as i32;
+                self.slow(ctx,target,percent,duration);
+                if percent>0 && ticks(duration)>0 {self.impact(ctx,caster,Metric::Freeze,1);}
             }
             "lightning_truncheon" if skill && now >= self.ready => {
                 self.start_cooldown(ctx, caster, self.tune("cooldown", 6.));
@@ -1235,6 +1250,7 @@ impl StableItem for MlbbItem {
                         let slow = (f64::from(slow) + bonus_hp * slow_scale / 100.)
                             .min(f64::from(max_slow)).round() as i32;
                         self.true_hits.push((target, amount));
+                        self.impact(ctx,caster,Metric::ThunderStrike,1);
                         visuals::play(ctx, "mlbb_thunder_belt_impact", caster, target);
                         self.slow(ctx, target, slow, duration);
                         for nearby in Self::targets(ctx, caster, target, crate::sized_range(ctx, target, 40)) {
@@ -1251,6 +1267,8 @@ impl StableItem for MlbbItem {
                     self.slow(ctx, target, self.tune("slow", 90.) as i32, self.tune("slow_time", 0.3));
                     if champ {
                         self.permanent += 1;
+                        let divisor=role_divisor("thunder_belt",class_of(ctx,caster));
+                        if self.permanent % divisor == 0 { self.impact(ctx,caster,Metric::Defense,1); }
                         rules::keep_item_memory(ctx, caster, &self.spec.key, self.permanent, 0);
                     }
                 }
@@ -1412,6 +1430,7 @@ impl StableItem for MlbbItem {
                 self.start_cooldown(ctx, entity, self.tune("cooldown", 60.));
                 let shield = self.power(level as f64 * self.tune("shield_per_level", 21.));
                 if rules::shield(ctx, entity, shield, ticks(self.tune("shield_time", 3.))) {
+                    self.impact(ctx,entity,Metric::Shield,1);
                     visuals::play(ctx, "mlbb_lifeline_formation", entity, entity);
                 }
                 self.buff(
@@ -1432,6 +1451,7 @@ impl StableItem for MlbbItem {
                 self.start_cooldown(ctx, entity, self.tune("cooldown", 60.));
                 let shield = self.power(level as f64 * self.tune("shield_per_level", 42.));
                 if rules::shield(ctx, entity, shield, ticks(self.tune("shield_time", 3.))) {
+                    self.impact(ctx,entity,Metric::Shield,1);
                     visuals::play(ctx, "mlbb_lifeline_formation", entity, entity);
                 }
                 self.buff(
@@ -1447,6 +1467,7 @@ impl StableItem for MlbbItem {
             }
             "queens_wings" => {
                 self.start_cooldown(ctx, entity, self.tune("cooldown", 60.));
+                self.impact(ctx,entity,Metric::QueensWings,1);
                 visuals::play(ctx, "mlbb_queens_wings_activate", entity, entity);
                 self.buff(
                     ctx,
@@ -1475,6 +1496,7 @@ impl StableItem for MlbbItem {
                 } else {
                     self.tune("other_duration", 1.)
                 };
+                self.impact(ctx,entity,Metric::WindChant,1);
                 rules::note_protection(ctx, entity, "physical", ctx.tick() + ticks(duration));
                 crate::purchase_timeline::trace(|| format!(
                     "wind chant seed={} tick={} unit={entity} ticks={}", ctx.seed(), ctx.tick(), ticks(duration)
@@ -1537,7 +1559,7 @@ impl StableItem for MlbbItem {
             self.refresh_malefic_range(ctx, id);
         }
         if hp > 0 && self.spec.key == "valkyries_shield" {
-            rules::note_magic_guard(ctx, id, self.tune("reduction", 25.) as usize,
+            rules::note_magic_guard(ctx, id, self.upgraded, self.tune("reduction", 25.) as usize,
                 ticks(self.tune("duration", 3.)), ticks(self.tune("rearm", 5.)));
         }
         if hp > 0 && self.spec.key == "guardian_helmet" {
@@ -1583,6 +1605,7 @@ impl StableItem for MlbbItem {
                 self.flask_cooldowns.insert(target, now + ticks(self.tune("cooldown", 60.)));
                 let shield = self.power(cast_level as f64 * self.tune("shield_per_level", 35.));
                 if rules::shield(ctx, target, shield, ticks(self.tune("shield_time", 3.))) {
+                    self.impact(ctx,id,Metric::AllyShield,1);
                     visuals::play(ctx, "mlbb_flask_blessing", id, target);
                 }
                 for slot in [SkillSlotV1::Skill, SkillSlotV1::Skill2] {
@@ -1632,7 +1655,12 @@ impl StableItem for MlbbItem {
             "wishing_lantern" => Some("mlbb_wishing_lantern_burst"),
             _ => None,
         };
-        self.procs.update(ctx, player, delayed_impact);
+        let (hits,loss)=self.procs.update(ctx, player, delayed_impact);
+        if hits>0 {
+            let metric=if self.spec.key=="blade_armor"{Metric::Reflection}else{Metric::BonusHit};
+            self.impact(ctx,id,metric,hits);
+            if loss!=0 {self.impact(ctx,id,Metric::HpLost,loss);}
+        }
         for (target, amount) in std::mem::take(&mut self.true_hits) {
             if ctx.get_entity(target).is_some_and(|e| e.is_alive()) {
                 if matches!(self.spec.key.as_str(), "endless_battle" | "starlium_scythe" | "calamity_reaper") {
@@ -1655,7 +1683,10 @@ impl StableItem for MlbbItem {
             {
                 if h > 0 && h <= m * threshold / 1000 {
                     visuals::play(ctx, "mlbb_sky_piercer_execute", id, target);
-                    ctx.deal_damage_typed(id, target, h, DamageTypeV1::Fixed, AttackTypeV1::Item);
+                    if ctx.deal_damage_typed(id, target, h, DamageTypeV1::Fixed, AttackTypeV1::Item)
+                        && ctx.get_entity(target).is_some_and(|e| e.hp().0==0 || !e.is_alive()) {
+                        self.impact(ctx,id,Metric::Execute,1);
+                    }
                 }
             }
         }
@@ -1714,6 +1745,7 @@ impl StableItem for MlbbItem {
                 id, id, ticks(duration),
                 "mlbb_winter_frozen", "mlbb_winter_break",
             );
+            if accepted { self.impact(ctx,id,Metric::Stasis,1); }
             crate::purchase_timeline::trace(|| format!(
                 "winter crown seed={} tick={now} unit={id} hp={hp}/{max} stasis={accepted} ticks={}",
                 ctx.seed(), ticks(duration)
@@ -2113,6 +2145,7 @@ impl StableMatchHook for MatchHooks {
         crate::heal_shield_power::on_match_start(sim);
         crate::role_gear::start(sim);
         crate::shop_mode::begin(sim);
+        crate::strategy::start(sim);
         crate::purchase_timeline::start(sim);
         crate::item_stats::sim::EndOfMatchItems.on_match_start(sim);
     }
@@ -2405,4 +2438,24 @@ pub(crate) fn adaptive_value(key: &str) -> Option<i64> {
     VALUES.get_or_init(|| specs().iter().filter_map(|s| {
         Some((s.key.as_str(), i64::from(*s.stats.get("adaptive_force")?)))
     }).collect()).get(key).copied()
+}
+
+// Static timing prior, based on the cheapest valid branch in the catalog.
+// A live sale or a patch is never treated as spendable money.
+pub(crate) fn planning_cost(key:&str)->Option<usize> {
+    static TOTAL: OnceLock<HashMap<String,usize>>=OnceLock::new();
+    TOTAL.get_or_init(||{
+        let mut all=HashMap::new();
+        for tier in 0..=3 {
+            for s in specs().iter().filter(|s|s.tier==tier && !s.legacy) {
+                let lower=if s.previous.is_empty(){0}else if let Some(p)=s.previous.iter().filter_map(|k|all.get(k).copied()).min(){p}else{continue};
+                let price=lower+s.price;
+                all.insert(s.key.clone(),price);
+                if s.mythical {
+                    all.insert(format!("mythical_{}",s.key),price+((s.price*3+5)/10)*5);
+                }
+            }
+        }
+        all
+    }).get(key).copied()
 }

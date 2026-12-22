@@ -340,7 +340,7 @@ fn delayed_item_visual_waits_for_landing_and_drops_dead_targets() {
     host.state.hp[1] = 0;
     for _ in 0..=crate::PROC_STAGGER_MAX_TICKS + crate::PROC_STAGGER_STEP_TICKS {
         host.state.tick += 1;
-        host.run(|sim| queue.update(sim, 0, Some(name)));
+        host.run(|sim| { queue.update(sim, 0, Some(name)); });
     }
     assert_eq!(host.state.view_effects, vec![(name.into(), 0, 2)]);
     assert_eq!(host.state.hp[2], 980);

@@ -193,7 +193,7 @@ mod tests {
                 field: false, sale: None,
             }
         }).collect();
-        let t = Timeline { seed: r.seed, serial: None, replay: None, purchases };
+        let t = Timeline { seed: r.seed, serial: None, replay: None, purchases, impact:Vec::new() };
         (r,t)
     }
 

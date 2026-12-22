@@ -420,6 +420,8 @@ pub(crate) fn career_started() {
 
 #[derive(Default)]
 struct Carrier {
+    hylos: bool,
+    sprinting: bool,
     player: usize,
     entity: usize,
     team: usize,
@@ -452,6 +454,7 @@ struct Hit {
 }
 #[derive(Default)]
 struct Game {
+    original_match: bool,
     seed: u64,
     tick: usize,
     mode: crate::jungle_mode::Mode,
@@ -507,6 +510,7 @@ pub(crate) fn start(sim: &StableSim<'_>) {
             || matches!(origin, Some(SimOriginKindV1::ServerPresim | SimOriginKindV1::ClientMatchView
                 | SimOriginKindV1::ClientSpectate | SimOriginKindV1::Tool)));
     let mut game = Game {
+        original_match: sync_sprint(origin, crate::multiplayer::active()),
         seed,
         mode: crate::jungle_mode::match_start(seed, at_start),
         ..Default::default()
@@ -552,7 +556,13 @@ fn bind_carriers(sim: &StableSim<'_>, game: &mut Game) {
                     kills: p.kills(),
                     ..Default::default()
                 });
+            // The report keeps each life under the same champion slot.
+            if let Some(lane) = p.lane().or(carrier.lane) {
+                crate::purchase_timeline::bind_body(game.seed, entity, (p.team() as u8, lane.code() as u8));
+            }
             carrier.entity = entity;
+            carrier.sprinting = false;
+            carrier.hylos = game.original_match && e.name().as_deref() == Some("mlbb_hylos");
             game.carriers.insert(entity, carrier);
         }
         let c = game.carriers.get_mut(&entity).expect("current role gear carrier");
@@ -718,6 +728,55 @@ fn bonus(sim: &mut StableSim<'_>, source: usize, target: usize, amount: usize) {
     );
 }
 
+fn sync_sprint(origin: Option<SimOriginKindV1>, multiplayer: bool) -> bool {
+    !multiplayer && matches!(origin, Some(SimOriginKindV1::ServerPresim | SimOriginKindV1::ClientMatchView))
+}
+
+fn sprint_ended(previous: &mut bool, active: bool) -> bool {
+    std::mem::replace(previous, active) && !active
+}
+
+#[test]
+fn original_sprint_refresh_skips_other_modes() {
+    for kind in [SimOriginKindV1::ServerPresim, SimOriginKindV1::ClientMatchView] {
+        assert!(sync_sprint(Some(kind), false));
+        assert!(!sync_sprint(Some(kind), true));
+    }
+    for kind in [SimOriginKindV1::ClientSpectate, SimOriginKindV1::ClientReplay, SimOriginKindV1::Unknown] {
+        assert!(!sync_sprint(Some(kind), false));
+    }
+    assert!(!sync_sprint(None, false));
+}
+
+#[test]
+fn sprint_refresh_is_once_per_end() {
+    let mut state = false;
+    for (active, ended) in [(false,false), (true,false), (true,false), (false,true),
+                            (false,false), (true,false), (false,true)] {
+        assert_eq!(sprint_ended(&mut state, active), ended);
+    }
+}
+
+// The original Heroes 3.11.0 removes its sprint modifier on attack.
+// The engine may keep the derived speed until an unrelated buff refreshes
+// it (for example a voice cue in the viewer). Let the engine recalculate
+// once on that transition. Never assign a speed or extend the sprint.
+fn refresh_sprint(sim: &mut StableSim<'_>, c: &mut Carrier) {
+    let Some(e) = sim.get_entity(c.entity).filter(|e| e.is_alive()) else {
+        c.sprinting = false;
+        return;
+    };
+    let active = crate::has_buff(&e, "mlbb_hylos_sprint");
+    let ended = sprint_ended(&mut c.sprinting, active);
+    if ended && !crate::has_buff(&e, "mlbb_hylos_sprint_refresh") {
+        sim.add_buff(c.entity, &BuffV1::timed("mlbb_items_speed_refresh", 1));
+        crate::purchase_timeline::trace(|| format!(
+            "speed refresh seed={} tick={} kind={:?} entity={}",
+            sim.seed(), sim.tick(), sim.sim_origin().map(|o|o.kind), c.entity
+        ));
+    }
+}
+
 pub(crate) fn tick(sim: &mut StableSim<'_>) {
     let key = game_id(sim);
     if !GAMES.with(|a| a.borrow().contains_key(&key)) {
@@ -758,6 +817,7 @@ pub(crate) fn tick(sim: &mut StableSim<'_>) {
     ids.sort_unstable();
     for &id in &ids {
         let c = g.carriers.get_mut(&id).unwrap();
+        if c.hylos { refresh_sprint(sim, c); }
         let Some(p) = sim.get_player(c.player) else {
             continue;
         };

@@ -24,10 +24,13 @@ mod potions;
 mod loadout;
 mod original;
 mod purchase_timeline;
+mod impact;
+mod display_prefs;
 mod jungle_order;
 mod legacy_gear;
 mod retribution;
 mod smart_builds;
+mod strategy;
 mod tactics;
 mod ui;
 mod utils;
@@ -397,6 +400,7 @@ impl StableServerExtension for NativeTapExtension {
 }
 
 fn init(host: &StableHost) -> StableMod {
+    display_prefs::initialize();
     let mut reg = StableMod::new("mlbb_items");
     // Before any build path can ask: modded champions' AD/AP tags, from their
     // own files. See `champion_traits::MOD_CHAMPIONS`.

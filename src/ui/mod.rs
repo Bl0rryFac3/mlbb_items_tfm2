@@ -5,6 +5,7 @@
 //! `patch_settings`). The Item Stats tab lives in `item_stats::ui`.
 
 pub(crate) mod catalog_filter;
+mod compare;
 pub(crate) mod draft_watch;
 pub(crate) mod item_counts;
 pub(crate) mod item_spend;

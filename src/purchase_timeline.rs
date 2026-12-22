@@ -37,6 +37,8 @@ pub(crate) struct Timeline {
     pub replay: Option<u64>,
     pub serial: Option<(u64, u64)>,
     pub purchases: Vec<Purchase>,
+    #[serde(default, skip_serializing_if="Vec::is_empty")]
+    pub impact: Vec<crate::impact::Row>,
 }
 
 #[derive(Default)]
@@ -44,6 +46,9 @@ struct Set {
     tick: u32,
     origin: Option<SimOriginV1>,
     events: Vec<Purchase>,
+    book: crate::impact::Book,
+    // Strictly opt-in QA. No raw events in the save or player package.
+    audit: Option<Vec<(u32, usize, Option<(u8,u8)>, &'static str, bool, crate::impact::Metric, usize)>>,
     finished: bool,
 }
 
@@ -56,6 +61,7 @@ struct Results {
     complete: HashMap<u64, Arc<Timeline>>,
     order: VecDeque<u64>,
     viewed: HashSet<u64>,
+    last_viewed:Option<u64>,
     save: VecDeque<Arc<Timeline>>,
 }
 
@@ -75,6 +81,7 @@ impl Results {
         }
         if viewed {
             self.viewed.insert(seed);
+            self.last_viewed=Some(seed);
         }
         self.complete.insert(seed, Arc::clone(&timeline));
         if authoritative || viewed && timeline.serial.is_some() {
@@ -91,6 +98,12 @@ impl Results {
 }
 
 static RESULT_VERSION: AtomicU64 = AtomicU64::new(0);
+pub(crate) fn recent_items()->std::collections::BTreeSet<String>{
+    RESULTS.lock().ok().and_then(|guard|{
+        let r=guard.as_ref()?;
+        r.complete.get(&r.last_viewed?).cloned()
+    }).map(|d|d.purchases.iter().map(|p|p.item.clone()).collect()).unwrap_or_default()
+}
 pub(crate) fn version() -> u64 { RESULT_VERSION.load(Ordering::Acquire) }
 static RESULTS: Mutex<Option<Results>> = Mutex::new(None);
 static VIEWED_SEED: AtomicU64 = AtomicU64::new(0);
@@ -177,13 +190,13 @@ pub(crate) fn start(sim: &StableSim<'_>) {
                 sets.clear();
             }
         }
-        sets.insert(
-            seed,
-            Set {
-                origin,
-                ..Set::default()
-            },
-        );
+        let mut set=Set{origin,..Set::default()};
+        set.book.roster(sim);
+        if std::env::var_os("MLBB_IMPACT_TRACE").is_some() &&
+           origin.is_some_and(|o| o.kind==SimOriginKindV1::ClientMatchView.code()) {
+            set.audit=Some(Vec::new());
+        }
+        sets.insert(seed,set);
     });
 }
 
@@ -207,6 +220,30 @@ pub(crate) fn record(seed: u64, mut purchase: Purchase) {
             {
                 purchase.tick = set.tick;
                 set.events.push(purchase);
+            }
+        }
+    });
+}
+
+pub(crate) fn bind_body(seed:u64,id:usize,seat:(u8,u8)){
+    let _ = RUNNING.try_with(|slot| {
+        if let Ok(mut sets)=slot.try_borrow_mut(){
+            if let Some(set)=sets.get_mut(&seed).filter(|s|!s.finished){set.book.bind(id,seat);}
+        }
+    });
+}
+
+pub(crate) fn effect(seed:u64, id:usize, key:&'static str, myth:bool, metric:crate::impact::Metric, amount:usize) {
+    if seed==0 || amount==0 { return; }
+    let _=RUNNING.try_with(|slot| {
+        if let Ok(mut sets)=slot.try_borrow_mut() {
+            if let Some(set)=sets.get_mut(&seed).filter(|s|!s.finished) {
+                if let Some(audit) = &mut set.audit {
+                    if audit.len() < 65536 {
+                        audit.push((set.tick,id,set.book.seat(id),key,myth,metric,amount));
+                    }
+                }
+                set.book.add(id,key,myth,metric,amount);
             }
         }
     });
@@ -237,6 +274,7 @@ pub(crate) fn tick(sim: &StableSim<'_>) {
             return None;
         }
         set.tick = tick;
+        if tick == 1 {set.book.roster(sim);}
         if !finished {
             return None;
         }
@@ -259,19 +297,41 @@ pub(crate) fn tick(sim: &StableSim<'_>) {
             seed,
             replay: id(origin.replay_id),
             serial: id(origin.match_id).zip(id(origin.set_index)),
+            impact: std::mem::take(&mut set.book).settle(&set.events),
             purchases: std::mem::take(&mut set.events),
         };
         let viewed = SimOriginKindV1::from_code(origin.kind) == Some(SimOriginKindV1::ClientMatchView);
-        Some((timeline, authoritative, viewed))
+        Some((timeline, authoritative, viewed, origin, set.audit.take()))
     });
-    let Some((timeline, authoritative, viewed)) = result else {
+    let Some((timeline, authoritative, viewed, origin, audit)) = result else {
         return;
     };
     let Ok(mut guard) = RESULTS.lock() else { return };
     let results = guard.get_or_insert_with(Results::default);
     let timeline = Arc::new(timeline);
-    if !results.accept(Arc::clone(&timeline), viewed, authoritative) {
+    let accepted = results.accept(Arc::clone(&timeline), viewed, authoritative);
+    // Keep a diagnostic record of each original pass separately. A late
+    // background pass or second viewer can be rejected by the result store.
+    if (authoritative || viewed) && std::env::var_os("MLBB_PURCHASE_TRACE").is_some() {
+        use std::io::Write;
+        if let Ok(mut file) = std::fs::OpenOptions::new()
+            .create(true).append(true).open("mlbb-original-runs.jsonl")
+        {
+            let record = serde_json::json!({
+                "kind": origin.kind, "tick": tick, "accepted": accepted,
+                "timeline": timeline.as_ref()
+            });
+            let _ = writeln!(file, "{record}");
+        }
+    }
+    if !accepted {
         return;
+    }
+    // Write only the same live ledger that Match Result kept.
+    if let Some(events) = audit {
+        if let Ok(data) = serde_json::to_vec(&events) {
+            let _ = std::fs::write(format!("mlbb-impact-{seed}.json"), data);
+        }
     }
     RESULT_VERSION.fetch_add(1, Ordering::Release);
     if std::env::var_os("MLBB_PURCHASE_TRACE").is_some() {
@@ -404,12 +464,31 @@ pub(crate) fn sync_client(ctx: &mut StableClient<'_>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn older_purchase_records_load_without_a_report() {
+        let old = serde_json::json!({"seed":123, "serial":[7,1], "replay":42, "purchases":[]});
+        let data: Timeline = serde_json::from_value(old.clone()).unwrap();
+        assert!(data.impact.is_empty());
+        assert_eq!(serde_json::to_value(data).unwrap(), old);
+    }
+    #[test]
+    fn recent_tracks_the_last_watched_match_only() {
+        let mut results = Results::default();
+        assert!(results.accept(sample(77),false,true));
+        assert_eq!(results.last_viewed,None);
+        assert!(results.accept(sample(77),true,false));
+        assert_eq!(results.last_viewed,Some(42));
+        let mut other = sample(88);
+        Arc::get_mut(&mut other).unwrap().seed=80;
+        assert!(results.accept(other,false,true));
+        assert_eq!(results.last_viewed,Some(42));
+    }
     fn sample(id: u64) -> Arc<Timeline> {
         Arc::new(Timeline {
             seed: 42,
             serial: Some((9, 0)),
             replay: Some(id),
-            purchases: Vec::new(),
+            purchases: Vec::new(), impact:Vec::new(),
         })
     }
 

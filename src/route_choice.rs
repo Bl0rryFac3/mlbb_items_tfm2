@@ -298,9 +298,34 @@ pub(crate) fn note_spawn(seed: u64, side: u64, champion: &str) {
     }
 }
 
-// The enemy team's (physical, magic) count for `champion` on `side` in the
-// match of `seed`; `None` unless that match's lineup has the champion on that
-// side and someone on the other.
+// A later transformation or extra spawn must not invalidate an already
+// complete opening roster when the same set is simulated a second time.
+// note_spawn has already deduplicated identical (side, champion) pairs.
+fn opening_teams(seats: &[(u64, String)]) -> Option<[Vec<String>; 2]> {
+    let mut teams = [Vec::with_capacity(5), Vec::with_capacity(5)];
+    for (team, champ) in seats.iter().take(10) {
+        teams.get_mut(*team as usize)?.push(champ.clone());
+    }
+    teams.iter().all(|v| v.len() == 5).then_some(teams)
+}
+
+pub(crate) fn complete_teams(seed: u64) -> Option<[Vec<String>; 2]> {
+    let lineups = LINEUPS.lock().ok()?;
+    opening_teams(&lineups.iter().find(|l| l.seed == seed)?.seats)
+}
+
+#[test]
+fn later_spawns_do_not_change_the_verified_opening_ten() {
+    let mut seats: Vec<_> = (0..10).map(|i| (i % 2, format!("hero{i}"))).collect();
+    assert!(opening_teams(&seats[..9]).is_none());
+    let teams = opening_teams(&seats).unwrap();
+    seats.push((0, "late_form".into()));
+    assert_eq!(opening_teams(&seats), Some(teams));
+    seats[0].0 = 1;
+    assert!(opening_teams(&seats).is_none());
+}
+
+// The enemy team's damage split for a specific champion and team.
 pub(crate) fn enemy_damage(seed: u64, side: u64, champion: &str) -> Option<(u32, u32)> {
     if seed == 0 {
         return None;

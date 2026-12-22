@@ -7,7 +7,7 @@ use crate::purchase_timeline::{self, Purchase, Timeline};
 const PAGE: usize = 10;
 const OPEN: &str = "mlbb_open_purchases";
 const PANEL: &str = "mlbb_purchase_timeline";
-const BUTTONS: [&str; 8] = ["trades", "close", "both", "blue", "red", "champion", "previous", "next"];
+const BUTTONS: [&str; 9] = ["impact", "trades", "close", "both", "blue", "red", "champion", "previous", "next"];
 
 #[derive(Default)]
 struct View {
@@ -15,6 +15,7 @@ struct View {
     visible: bool,
     can_advance: bool,
     trades: bool,
+    impact: bool,
     dirty: bool,
     side: Option<u8>,
     champion: Option<String>,
@@ -23,6 +24,11 @@ struct View {
     data: Option<Arc<Timeline>>,
     lookup_delay: u8,
     version: u64,
+}
+
+// Read only the last watched match in this career, not a second item log.
+pub(super) fn recent_items()->std::collections::BTreeSet<String>{
+    purchase_timeline::recent_items()
 }
 
 static VIEW: Mutex<Option<View>> = Mutex::new(None);
@@ -45,6 +51,13 @@ fn permits(side: Option<u8>, purchase: &Purchase) -> bool {
 
 fn selectable_champions(view: &View) -> Vec<String> {
     let Some(data) = &view.data else { return Vec::new() };
+    if view.impact {
+        let mut values:Vec<_>=data.impact.iter().filter(|r|view.side.is_none_or(|side|side==r.side))
+            .map(|r|r.champion.clone()).collect();
+        values.sort_unstable();
+        values.dedup();
+        return values;
+    }
     let mut values = data.purchases.iter()
         .filter(|p| permits(view.side, p) && (!view.trades || p.sale.is_some()))
         .map(|p| p.champion.clone())
@@ -85,7 +98,13 @@ fn apply_click(view: &mut View, button: &str) {
             view.champion = ids.get(next).cloned();
             view.page = 0;
         }
-        "trades" => { view.trades = !view.trades; view.champion = None; view.page = 0; }
+        "impact" if view.surface!="ingame" => {
+            view.impact = !view.impact;
+            view.trades=false;
+            view.page=0;
+            view.champion=None;
+        }
+        "trades" if !view.impact => { view.trades = !view.trades; view.champion = None; view.page = 0; }
         "previous" => view.page = view.page.saturating_sub(1),
         "next" if view.can_advance => view.page += 1,
         _ => return,
@@ -121,11 +140,16 @@ fn panel(view: &mut View) -> String {
     // A saved replay reads the original receipts, never simulated playback.
     let title = if view.surface == "ingame" {
         "Purchase Timeline · Original match"
+    } else if view.impact {
+        "Item Impact Report"
     } else {
         "Purchase Timeline"
     };
     layout += &label("title", 24, 14, 462, 25, "f1f2f5ff", title);
-    if !filtered.is_empty() {
+    if view.surface!="ingame" && view.data.as_ref().is_some_and(|r|!r.impact.is_empty()) {
+        layout+=&button("impact",916,66,179,if view.impact {"Purchases"}else{"Item Impact"},true);
+    }
+    if !view.impact && !filtered.is_empty() {
         let spent = filtered.iter().map(|p| u64::from(p.gold)).sum::<u64>();
         let saved = filtered.iter().filter_map(|p| p.sale.as_ref()).map(|s| u64::from(s.refund)).sum::<u64>();
         let totals = if saved > 0 { format!("{spent} G net  ·  {saved} G refunded") } else { format!("{spent} G spent") };
@@ -138,8 +162,11 @@ fn panel(view: &mut View) -> String {
     let filter = view.champion.as_deref().map(|c| champion_name(&lang, c))
         .unwrap_or_else(|| "All champions".to_owned());
     layout += &button("champion", 460, 66, 294, &format!("{filter}  ›"), false);
+    if view.impact {
+        return impact_panel(view, layout, &lang);
+    }
     if data.iter().any(|p|p.sale.is_some()) {
-        layout += &button("trades",772,66,175,"Swaps only",view.trades);
+        layout += &button("trades",765,66,141,"Swaps only",view.trades);
     }
     for (name, x, w, title) in [("clock",24,78,"Time"), ("hero",112,200,"Champion"),
         ("side",322,58,"Team"), ("equipment",ICON_X,ITEM_WIDTH + 40,"Item"), ("purchase",PURCHASE_X,245,"Purchase"),
@@ -211,6 +238,44 @@ fn panel(view: &mut View) -> String {
     layout
 }
 
+fn impact_panel(view:&mut View,mut layout:String,lang:&str)->String {
+    let rows:Vec<_>=view.data.iter().flat_map(|d| &d.impact)
+        .filter(|r|view.side.is_none_or(|team|team==r.side) &&
+            view.champion.as_ref().is_none_or(|c|c==&r.champion)).collect();
+    let pages=rows.len().div_ceil(PAGE).max(1);
+    view.page=view.page.min(pages-1);
+    view.can_advance=view.page+1<pages;
+    for (id,x,w,title) in [("hero",26,180,"Champion"),("side",214,76,"Team"),
+        ("equipment",304,292,"Item"),("effect",610,330,"Effect"),("total",971,110,"Total")] {
+        layout+=&label(id,x,111,w,15,"a8b1c1ff",title);
+    }
+    if rows.is_empty() {
+        layout+=&label("empty",24,172,900,18,"a8b1c1ff","No recorded effects match these filters.");
+    }
+    for (index,r) in rows.iter().skip(view.page*PAGE).take(PAGE).enumerate() {
+        let y=149+index as u16*42;
+        let bg=if index%2==0 {"1c222dff"} else {"191e28ff"};
+        let (team,color)=if r.side==0 {("Blue","8aabffff")}else{("Red","ff8f97ff")};
+        let name=crate::patches::text::item_name_in(lang,&r.item)
+            .or_else(||crate::game_text::item_name(lang,&r.item)).unwrap_or(&r.item);
+        let icon=super::options_dialog::escape(&r.item);
+        let top=y+5;
+        let _=write!(layout,r#" #row{index}:color {{ x:16px;y:{y}px;width:1088px;height:39px;color:#{bg};ignore_event:true;rounding:Uniform{{rounding:6;}} }}
+            #icon{index}:image {{ x:304px;y:{top}px;width:29px;height:29px;ignore_event:true;source:"asset/mlbb_items/aseprite_resources/ingame/item_icons_640X640";rect_tag:"{icon}"; }}"#);
+        layout+=&label(&format!("hero{index}"),26,y+2,180,17,"f1f2f5ff",&champion_name(lang,&r.champion));
+        layout+=&label(&format!("team{index}"),214,y+2,76,16,color,team);
+        layout+=&label(&format!("item{index}"),343,y+2,254,17,"f1f2f5ff",name);
+        layout+=&label(&format!("effect{index}"),610,y+2,340,16,"ced6e4ff",if r.metric==crate::impact::Metric::HpLost && r.item.ends_with("blade_armor") {"Reflected HP damage"}else{r.metric.label()});
+        layout+=&label(&format!("value{index}"),971,y+2,106,18,"edc879ff",&r.value.to_string());
+    }
+    layout+=&label("page",24,594,745,16,"b7c2d2ff",
+        &format!("Page {} of {pages}    ·    Triggered effects only. Totals include earlier item tiers.",view.page+1));
+    if view.page>0 {layout+=&button("previous",800,594,135,"Previous",false);}
+    if view.can_advance {layout+=&button("next",951,594,145,"Next",false);}
+    layout.push('}');
+    layout
+}
+
 fn root(ctx: &StableClient<'_>) -> Option<&'static str> {
     ["match_result", "set_result", "main", "match_result_ui"]
         .into_iter().find(|root| ctx.ui_exists(&format!("{root}.item_tooltip")))
@@ -260,6 +325,7 @@ pub(super) fn sync(ctx: &mut StableClient<'_>) {
             view.data = None;
             view.seed = Some(seed);
             view.trades = false;
+            view.impact = false;
             view.champion = None;
             view.page = 0;
             view.side = None;
@@ -303,6 +369,14 @@ pub(super) fn sync(ctx: &mut StableClient<'_>) {
 mod tests {
     use super::*;
 
+    #[test]
+    fn impact_preserves_team_but_never_leaks_into_replays(){
+        let mut v=View{surface:"main",trades:true,page:3,side:Some(1),..View::default()};
+        apply_click(&mut v,"impact");
+        assert!(v.impact && !v.trades && v.page==0 && v.side==Some(1));
+        v.dirty=false;apply_click(&mut v,"impact");assert!(!v.impact);
+        v.surface="ingame";v.dirty=false;apply_click(&mut v,"impact");assert!(!v.impact);
+    }
     #[test]
     fn repeated_callbacks_for_one_click_do_not_skip_pages_or_undo_filters() {
         let mut view = View { visible: true, can_advance: true, ..View::default() };

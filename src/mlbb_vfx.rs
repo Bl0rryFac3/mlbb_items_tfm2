@@ -11,7 +11,9 @@ fn shows_view(ctx: &StableSim<'_>) -> bool {
 }
 
 pub(crate) fn play(ctx: &mut StableSim<'_>, name: &str, caster: usize, target: usize) {
-    if shows_view(ctx) {
+    if !shows_view(ctx) {return}
+    // Preserve the original replay renderer, all buff markers and spell cues.
+    if crate::display_prefs::quality().shows(name) || ctx.sim_origin().is_some_and(|o|o.kind==SimOriginKindV1::ClientReplay.code()) {
         ctx.play_view_effect(name, caster, &InputTargetV1::target(target), 0, 0, 0);
     }
 }

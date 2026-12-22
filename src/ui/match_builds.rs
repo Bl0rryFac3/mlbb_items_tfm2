@@ -189,10 +189,12 @@ const STAT_ICONS: &str = "asset/base/ui/banpick/champion_stat_icon";
 // of `item_stats`, `patch.` of `patches`, `counts.` of `item_counts`, `rules.`
 // of `item_tiers`, `options.` of `options_row` and `routes` of the native
 // half's route picker (Smart Builds rule 18). Off for releases.
-const LOG: bool = false;
+static LOG: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| std::env::var_os("MLBB_BUILD_TRACE").is_some());
 
 // Lines written in one session at most.
-const LOG_LINES: usize = 600;
+const LOG_LINES: usize = 12000;
+
+pub(crate) fn trace_builds() -> bool { *LOG }
 
 struct TestLog {
     file: Option<std::fs::File>,
@@ -205,7 +207,7 @@ static TEST_LOG: Mutex<Option<TestLog>> = Mutex::new(None);
 
 // Appends `text` under `key`, unless it is what that key last said.
 pub(crate) fn log(key: &str, text: impl FnOnce() -> String) {
-    if !LOG {
+    if !*LOG {
         return;
     }
     let text = text();
@@ -434,7 +436,7 @@ fn card(key: &str) -> Option<Card> {
 }
 
 /// Item Info uses the same registered numbers and icons as Check Tactics.
-pub(super) fn catalog_stat_lines(key: &str) -> Vec<String> {
+pub(super) fn catalog_numbers(key:&str)->Vec<(&'static str,&'static str,bool,i64)>{
     let stats = card(key).map(|card| card.stats).unwrap_or_else(|| {
         let base = key.strip_prefix("mythical_").unwrap_or(key);
         let stat = crate::mlbb::make(base, base != key, None).stat();
@@ -445,10 +447,16 @@ pub(super) fn catalog_stat_lines(key: &str) -> Vec<String> {
         if amount == 0 {
             return None;
         }
+        Some((field,tag,percent,amount))
+    }).collect()
+}
+
+pub(super) fn catalog_stat_lines(key: &str) -> Vec<String> {
+    catalog_numbers(key).into_iter().map(|(field,tag,percent,amount)|{
         let (name, _) = crate::patches::text::field_label(key, field);
         let unit = if percent { "%" } else { "" };
         let label = if name.is_empty() { field.replace('_', " ") } else { name };
-        Some(format!("<i#{STAT_ICONS}:{tag}> {amount}{unit} {label}"))
+        format!("<i#{STAT_ICONS}:{tag}> {amount}{unit} {label}")
     }).collect()
 }
 
@@ -955,7 +963,7 @@ fn camera_seats(ctx: &StableClient<'_>) -> Athletes {
                     seats[side][lane].get_or_insert(name);
                 }
             }
-            if LOG && !nodes.contains(&child) {
+            if *LOG && !nodes.contains(&child) {
                 nodes.push(child);
             }
         }
@@ -1451,7 +1459,7 @@ fn board_of(game: &Match) -> (Board, bool) {
                         None => continue,
                     },
                 };
-                if LOG {
+                if *LOG {
                     said.push(describe(side, lane, seat, &slots, how, &picks));
                 }
                 cells[side] = Some(Cell {
