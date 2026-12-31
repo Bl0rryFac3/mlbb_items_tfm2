@@ -117,7 +117,9 @@ for key,label in [('power_potion','Power Potion'),('magic_potion','Magic Potion'
 stock_keys=['ironsword','dagger','steel_armor','mystic_cloak','arcane_crystal','vital_orb','soldiers_longsword','wind_dagger','gatekeepers_armor','night_hood','spirit_crystal','hardened_heart','ruinous_blade','twin_stormblade','black_knights_heavy_plate','dusk_raven','staff_of_rapture','ring_of_reincarnation','conquerors_greatsword','thunderclaw','eternal_iron_plate','souls_edge','angels_fang','hourglass_of_eternity','warlords_final_judgement','storm_sovereign','impregnable_fortress','veil_of_annihilation','prophet_of_the_abyss','giants_horn_shard']
 for key in stock_keys:en[key]={'name':'[TFM2] '+key.replace('_',' ').title()}
 # English fallback entries for all supported upstream locales; no false translated claims.
-(R/'text/item.i18n').write_text(json.dumps({locale:en for locale in old},ensure_ascii=False,indent=2)+'\n')
+localized={locale:dict(en) for locale in old}
+localized['it']['spec']={**en['spec'],**{'vamp': '<i#asset/base/ui/banpick/champion_stat_icon:vamp_0> Rubavita +{Value}%', 'hp_regen': '<i#asset/base/ui/banpick/champion_stat_icon:hp_regen_0> Rigenerazione PS al secondo +{Value}', 'attack_enemy_hp_ratio': 'Danno attacco base su PS max nemici +{Value}%', 'skill_enemy_hp_ratio': 'Danno abilità su PS max nemici +{Value}%', 'attack_my_hp_ratio': 'Danno sui propri PS max +{Value}%', 'shield_break': '\n\nAttacco: distrugge {Value}% dello scudo nemico'}}
+(R/'text/item.i18n').write_text(json.dumps(localized,ensure_ascii=False,indent=2)+'\n')
 u=json.loads((R/'text/ui.i18n').read_text())
 def strings(v):
  if isinstance(v,str):return v.replace('Radiants','Mythicals').replace('Radiant','Mythical').replace('Legendary','Finished').replace('radiants','mythicals').replace('radiant','mythical')

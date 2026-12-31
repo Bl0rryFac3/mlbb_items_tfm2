@@ -1,18 +1,19 @@
-# MLBB Items v1.14.0
+# MLBB Items v1.14.1
 
-Adds Mobile Legends equipment to **Teamfight Manager 2 v0.8.0** on Windows. You can use it with the base game or with MLBB Heroes.
+Adds Mobile Legends equipment to **Teamfight Manager 2 v0.8.1** on Windows. If you're still on v0.8.0, use MLBB Items v1.14.0.
 
 ## Install or update
 
 1. Close the game and back up your save and build presets.
-2. Download `MLBB_Items_TFM2_0.8.0_v1.14.0_Windows.zip` from Releases. If you're updating, move the old `mlbb_items` folder out of `mods` first.
+2. Download `MLBB_Items_TFM2_0.8.1_v1.14.1_Windows.zip` from Releases. If you're updating, move the old `mlbb_items` folder out of `mods` first.
 3. Extract the ZIP into `mods`. You should have `mods/mlbb_items/mod.mod_info`.
-4. Disable Riot Items and the standalone Buy Anywhere mod. MLBB Items has its own Buy Anywhere setting.
-5. Enable **MLBB Items**, restart the game and check that the **Mods** column says **Match** when you load your save.
+4. To keep your builds and favorites, copy over `item-builds.json` and `build-library.json` if they’re in your old folder.
+5. Disable Riot Items and the standalone Buy Anywhere mod. MLBB Items has its own Buy Anywhere setting.
+6. Enable **MLBB Items**, restart the game and check that the **Mods** column says **Match** when you load your save.
 
 > **If you use MLBB Heroes**
 >
-> Watching a match and simulating it in the background can give you different fights, purchases or even a different winner. This can affect the actual match.
+> With MLBB Heroes 1.1.283, the match you watch can have different fights, purchases or even a different winner from the background simulation. This can happen in a live career match, even with Heroes running on its own.
 
 > **Replay warning**
 >
@@ -68,6 +69,12 @@ In the match above, Gunner triggered Wind of Nature once and landed seven anti-h
 
 Upgrading an item keeps the earlier tier's effects in the total. Older matches may have a Purchase Timeline without an impact report.
 
+In this match, Cavalry revived twice with **Mythical Immortality**. Fighter used **Mythical Winter Crown** twice.
+
+![Cavalry’s two revivals and Fighter’s two stasis activations in Item Impact](docs/screenshots/v1141-revivals.jpg)
+
+The report may miss a Sky Piercer execution.
+
 ## Item VFX
 
 If teamfights get hard to follow, go to **Options → Competition → Item VFX**. You'll find it beside **Late-game swaps**.
@@ -107,8 +114,6 @@ To try a build before a career match, open **Training → 5v5 Composition Test �
 ### Buying items
 
 Go to **Options → Competition → Shop and equipment** between matches. **Fountain Only** is the default. **Buy Anywhere** lets players buy components and finish items away from base, even during a fight. The setting stays with your career and takes effect next match.
-
-v1.14.0 fixes a starting gold mismatch between watched and simulated games in the first match of a new Manager career.
 
 ### Late-game swaps
 
@@ -270,6 +275,14 @@ Smart Builds can buy a second anti-heal item when the champion benefits from bot
 - Supports can build **Fleeting Time** or **Winter Crown**. Smart Builds can suggest **Flask of the Oasis** in any lane if the champion can heal or shield an ally. A self-heal or self-shield alone doesn't qualify.
 - Smart Builds skips **Twilight Armor** and **Mythical Twilight Armor**. Old saves keep their purchase history. If a preset pins either one, the game fills that slot automatically.
 - You can pin **Wind of Nature** and **Winter Crown** together. Each waits for the other's protection to end. Smart Builds picks at most one of the two on its own.
+
+### Immortality and Winter Crown
+
+A hit that was already on the way could kill a champion while **Immortality** was bringing them back. They're now protected until the revive finishes.
+
+**Winter Crown** also stops those hits from taking HP or eating through an existing **Blood Wings** shield while the champion is frozen. Other temporary shields can still time out during the freeze.
+
+![Two champions frozen by Winter Crown in the middle lane](docs/screenshots/v1141-winter-crown.png)
 
 ### Item stats and passives
 

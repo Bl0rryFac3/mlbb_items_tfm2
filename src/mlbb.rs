@@ -91,6 +91,7 @@ pub struct MlbbItem {
     last_ult: usize,
     last_skills: (usize, usize),
     revive_at: usize,
+    frozen_hp: Option<(usize, usize, usize)>,
     last_tick: usize,
     next_aura_refresh: usize,
     combo: TimedStack,
@@ -195,6 +196,7 @@ pub fn make(key: &str, upgraded: bool, config: Option<&crate::config::ItemConfig
         last_ult: 0,
         last_skills: (0, 0),
         revive_at: 0,
+        frozen_hp: None,
         last_tick: 0,
         next_aura_refresh: 0,
         combo: TimedStack::default(),
@@ -366,6 +368,8 @@ impl MlbbItem {
         if banished {
             rules::note_protection(ctx, id, "stasis", due);
             self.buff(ctx, id, "revive", BuffV1 {
+                // Direct damage can still resolve while banished in 0.8.1.
+                undying: true,
                 damaged_reduce: 100,
                 ..Default::default()
             }, duration);
@@ -735,6 +739,7 @@ impl StableItem for MlbbItem {
         self.count = 0;
         self.armed = 0;
         self.revive_at = 0;
+        self.frozen_hp = None;
         self.target = usize::MAX;
         self.combo = TimedStack::default();
         self.target_stacks.clear();
@@ -1731,6 +1736,20 @@ impl StableItem for MlbbItem {
             }
             self.last_ult = u;
         }
+        // The Steam host can deliver a queued hit directly to a banished
+        // unit. Undying prevents death, but it still debits HP. Preserve
+        // the last frozen HP without granting a heal, or reviving the dead.
+        if let Some((owner, end, floor)) = self.frozen_hp {
+            if owner != id || hp == 0 || now >= end || targetable {
+                self.frozen_hp = None;
+            } else {
+                let keep = floor.max(hp).min(max);
+                if keep > hp {
+                    ctx.entity_set_hp(id, keep);
+                }
+                self.frozen_hp = Some((owner, end, keep));
+            }
+        }
         if self.spec.key == "winter_crown"
             && !rules::immortal_recovery_pending(ctx,id)
             && !rules::defensive_active_running(ctx,id)
@@ -1745,7 +1764,12 @@ impl StableItem for MlbbItem {
                 id, id, ticks(duration),
                 "mlbb_winter_frozen", "mlbb_winter_break",
             );
-            if accepted { self.impact(ctx,id,Metric::Stasis,1); }
+            if accepted {
+                let end = now.saturating_add(ticks(duration));
+                self.frozen_hp = Some((id, end, hp));
+                blood::freeze(ctx, id, end);
+                self.impact(ctx,id,Metric::Stasis,1);
+            }
             crate::purchase_timeline::trace(|| format!(
                 "winter crown seed={} tick={now} unit={id} hp={hp}/{max} stasis={accepted} ticks={}",
                 ctx.seed(), ticks(duration)
@@ -1755,6 +1779,7 @@ impl StableItem for MlbbItem {
                 id,
                 "frozen",
                 BuffV1 {
+                    undying: accepted,
                     damaged_reduce: 100,
                     ..Default::default()
                 },

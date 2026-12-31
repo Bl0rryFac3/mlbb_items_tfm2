@@ -1597,3 +1597,45 @@ fn marker_mutations_match_while_only_the_viewer_draws() {
     assert_eq!(removed, live_removed);
     assert_eq!((rendered, shown), (0, 1));
 }
+
+#[test]
+fn lethal_followups_have_a_finite_guard_during_accepted_stasis() {
+    for mythical in [false,true] {
+        let mut host = Host::new();
+        let mut gear = make("immortality", mythical, None);
+        host.state.hp[0] = 1;
+        host.run(|s| {
+            simulate_immortal(&mut gear,s);
+            rules::note_immortal_hit(crate::heal_shield_power::game_of(s),0,s.tick(),1,0,1000);
+            simulate_immortal(&mut gear,s);
+        });
+        let b=host.state.buffs.iter().find(|b|b.name()=="mlbb_immortality_revive").unwrap();
+        assert!(b.undying);
+        assert_eq!((b.duration_kind,b.duration_tick),(BuffDurationV1::Time.code(),150));
+        let mut host=Host::new();
+        host.state.hp[0]=100;
+        let mut crown=make("winter_crown",mythical,None);
+        host.run(|s|crown.update(s,0,0));
+        let b=host.state.buffs.iter().find(|b|b.name()=="mlbb_winter_crown_frozen").unwrap();
+        assert!(b.undying);
+        assert_eq!((b.duration_kind,b.duration_tick),(BuffDurationV1::Time.code(),120));
+    }
+}
+
+#[test]
+fn frozen_health_survives_direct_debits_and_expires_with_crown() {
+    for mythical in [false, true] {
+        let mut h = Host::new();
+        let mut item = make("winter_crown", mythical, None);
+        h.state.hp[0] = 50;
+        h.run(|s| item.update(s, 0, 0));
+        let begin = h.state.tick;
+        h.state.targetable = false;
+        for (elapsed, hp, expected) in [(10,1,50), (60,89,89), (119,1,89), (120,1,1)] {
+            h.state.tick = begin + elapsed;
+            h.state.hp[0] = hp;
+            h.run(|s| item.update(s, 0, 0));
+            assert_eq!(h.state.hp[0],expected);
+        }
+    }
+}

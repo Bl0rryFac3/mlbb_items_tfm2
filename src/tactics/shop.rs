@@ -1,4 +1,4 @@
-//! TFM2 0.8.0 native shop integration. The game owns every transaction.
+//! TFM2 0.8.1 native shop integration. The game owns every transaction.
 //! Only the location branch changes for field buying. Separate taps observe
 //! the debit followed by the successful inventory write on each shop path.
 
@@ -9,36 +9,21 @@ use super::{
     GetCurrentProcess, FlushInstructionCache, VirtualAlloc, VirtualProtect,
     O_ATHLETE_BUILD_LEN, O_ATHLETE_BUILD_PTR, O_ATHLETE_CHAMP_LEN, O_ATHLETE_CHAMP_PTR,
     O_ATHLETE_GOLD, O_ATHLETE_ID, O_ATHLETE_ITEMS_LEN, O_ATHLETE_ITEMS_PTR,
-    O_ATHLETE_POS, O_ATHLETE_TEAM, O_PROVIDER_SEED,
+    O_ATHLETE_POS, O_ATHLETE_TEAM, seed_from_provider,
 };
 
-const LOCATION: usize = 0x1c3d86c;
-const SKIP_ATHLETE: usize = 0x1c3d6b8;
-const LOCATION_BYTES: &[u8] = &[
-    0x48, 0x8b, 0x90, 0xe0, 0x06, 0x00, 0x00, 0x48, 0x3b, 0x94, 0x0d, 0xe0, 0x58, 0x00, 0x00,
-    0x0f, 0x82, 0x37, 0xfe, 0xff, 0xff, 0x48, 0x3b, 0x94, 0x0d, 0xf0, 0x58, 0x00, 0x00,
-    0x0f, 0x87, 0x29, 0xfe, 0xff, 0xff, 0x48, 0x01, 0xe9, 0x48, 0x81, 0xc1, 0xe0, 0x58, 0x00,
-    0x00, 0x48, 0x8b, 0x80, 0xe8, 0x06, 0x00, 0x00, 0x48, 0x3b, 0x41, 0x08, 0x0f, 0x82, 0x0e,
-    0xfe, 0xff, 0xff, 0x48, 0x3b, 0x41, 0x18, 0x0f, 0x87, 0x04, 0xfe, 0xff, 0xff,
-];
-const UPGRADE_DEBIT: (usize, &[u8]) = (0x1c3dac6, &[
-    0x48, 0x29, 0x87, 0xa8, 0x09, 0x00, 0x00, 0x48, 0x8b, 0x97, 0x38, 0x03, 0x00, 0x00,
-]);
-const ITEM_DEBIT: (usize, &[u8]) = (0x1c3e14d, &[
-    0x49, 0x29, 0x86, 0xa8, 0x09, 0x00, 0x00, 0x48, 0x8b, 0x0e, 0x48, 0x8b, 0x46, 0x08,
-]);
-const UPGRADE_COMMIT: (usize, &[u8]) = (0x1c3dd4f, &[
-    0x48, 0x8b, 0x8d, 0xf0, 0x5f, 0x00, 0x00, 0x48, 0x89, 0x01, 0x48, 0x8b, 0x85, 0xd8, 0x5f,
-    0x00, 0x00, 0x48, 0x89, 0x41, 0x08,
-]);
-const ITEM_COMMIT: (usize, &[u8]) = (0x1c3e21e, &[
-    0x48, 0x89, 0xb7, 0x38, 0x03, 0x00, 0x00, 0x48, 0x8b, 0xb7, 0x50, 0x03, 0x00, 0x00,
-]);
+const LOCATION: usize = 0x18d48b4;
+const SKIP_ATHLETE: usize = 0x18d47a7;
+const LOCATION_BYTES: &[u8] = &[0x48,0x8b,0x10,0x48,0x3b,0x94,0x0d,0x70,0x38,0x00,0x00,0x0f,0x82,0xe2,0xfe,0xff,0xff,0x48,0x3b,0x94,0x0d,0x80,0x38,0x00,0x00,0x0f,0x87,0xd4,0xfe,0xff,0xff,0x48,0x01,0xe9,0x48,0x81,0xc1,0x70,0x38,0x00,0x00,0x48,0x8b,0x40,0x08,0x48,0x3b,0x41,0x08,0x0f,0x82,0xbc,0xfe,0xff,0xff,0x48,0x3b,0x41,0x18,0x0f,0x87,0xb2,0xfe,0xff,0xff];
+const UPGRADE_DEBIT: (usize,&[u8])=(0x18d4b1a,&[0x48,0x29,0x86,0xa8,0x09,0x00,0x00,0x48,0x8b,0x96,0x38,0x03,0x00,0x00]);
+const ITEM_DEBIT: (usize,&[u8])=(0x18d519d,&[0x48,0x29,0x86,0xa8,0x09,0x00,0x00,0x48,0x8b,0x0f,0x48,0x8b,0x47,0x08]);
+const UPGRADE_COMMIT: (usize,&[u8])=(0x18d4dac,&[0x48,0x8b,0x8d,0x18,0x3a,0x00,0x00,0x48,0x89,0x01,0x48,0x8b,0x85,0x78,0x3a,0x00,0x00,0x48,0x89,0x41,0x08]);
+const ITEM_COMMIT: (usize,&[u8])=(0x18d526e,&[0x48,0x89,0xbe,0x38,0x03,0x00,0x00,0x48,0x8b,0xbe,0x50,0x03,0x00,0x00]);
 
 // run_tick's frame slots, verified alongside the shop instructions.
 // RDX at run_tick entry is the provider data. R8 has its vtable.
-const FRAME_PROVIDER: usize = 0x60a0;
-const FRAME_ATHLETE: usize = 0x6078;
+const FRAME_PROVIDER: usize = 0x3aa0;
+const FRAME_ATHLETE: usize = 0x3a88;
 const MAX_SLOTS: usize = 8;
 static AVAILABLE: AtomicBool = AtomicBool::new(false);
 static RECORDING: AtomicBool = AtomicBool::new(false);
@@ -112,7 +97,7 @@ unsafe fn accepts_pins(seed: u64, athlete: usize) -> bool {
 unsafe fn seed(frame: usize) -> u64 {
     let provider = rd_u64(frame + FRAME_PROVIDER) as usize;
     if provider < 0x10000 { return 0; }
-    rd_u64(provider + O_PROVIDER_SEED)
+    seed_from_provider(provider as u64, rd_u64(frame+0x3a30)).unwrap_or(0)
 }
 
 // This is called only after the native rectangle check rejects a living
@@ -202,7 +187,7 @@ unsafe fn commit(frame: usize, athlete: usize, upgrade: bool) {
     ATTEMPTS.with(|a| a.borrow_mut().committed(debit.seed, rd_u64(athlete + O_ATHLETE_ID)));
     if crate::swaps::active() {
         if let Some(seat)=seat(athlete) {
-            let slot=if upgrade {rd_u64(frame+0x6090)} else {rd_u64(athlete+O_ATHLETE_ITEMS_LEN).saturating_sub(1)};
+            let slot=if upgrade {rd_u64(frame+0x3a98)} else {rd_u64(athlete+O_ATHLETE_ITEMS_LEN).saturating_sub(1)};
             crate::swaps::paid(debit.seed,seat,slot as usize,upgrade,debit.gold,debit.sale.as_ref(),accepts_pins(debit.seed,athlete));
             if let Some(sale)=debit.sale.as_ref() {
                 crate::purchase_timeline::trace(||format!("swap seed={} seat={} slot={} {} -> {} net={} balance={} field={} reason={}",
@@ -306,7 +291,7 @@ unsafe fn install_location() -> bool {
     jump(&mut stub, allowed);
     let rejected = stub.len();
     // Point the original four out-of-fountain branches to the optional path.
-    for branch in [15, 29, 56, 66] {
+    for branch in [11, 25, 49, 59] {
         let after = branch + 6;
         let delta = (rejected - after) as i32;
         stub[branch + 2..after].copy_from_slice(&delta.to_le_bytes());
@@ -343,12 +328,12 @@ pub(super) fn install() {
     AVAILABLE.store(location, Ordering::Release);
     let recording = unsafe {
         [UPGRADE_DEBIT, ITEM_DEBIT, UPGRADE_COMMIT, ITEM_COMMIT].into_iter().all(|(site, bytes)| matches(site, bytes))
-            // mov rcx, rbp; mov r8, rax; mov rdx, rbx/rsi; mov r9, rdi/r14
-            && tap(UPGRADE_DEBIT, &[0x48,0x89,0xe9,0x49,0x89,0xc0,0x48,0x89,0xda,0x49,0x89,0xf9], note_debit as *const () as usize, true)
-            && tap(ITEM_DEBIT, &[0x48,0x89,0xe9,0x49,0x89,0xc0,0x48,0x89,0xf2,0x4d,0x89,0xf1], note_debit as *const () as usize, true)
-            // mov rcx, rbp; mov rdx, rdi
-            && tap(UPGRADE_COMMIT, &[0x48,0x89,0xe9,0x48,0x89,0xfa], commit_upgrade as *const () as usize, false)
-            && tap(ITEM_COMMIT, &[0x48,0x89,0xe9,0x48,0x89,0xfa], commit_item as *const () as usize, false)
+            // mov rcx, rbp; mov r8, rax; mov rdx, r12/rdi; mov r9, rsi
+            && tap(UPGRADE_DEBIT, &[0x48,0x89,0xe9,0x49,0x89,0xc0,0x4c,0x89,0xe2,0x49,0x89,0xf1], note_debit as *const () as usize, true)
+            && tap(ITEM_DEBIT, &[0x48,0x89,0xe9,0x49,0x89,0xc0,0x48,0x89,0xfa,0x49,0x89,0xf1], note_debit as *const () as usize, true)
+            // mov rcx, rbp; mov rdx, rsi
+            && tap(UPGRADE_COMMIT, &[0x48,0x89,0xe9,0x48,0x89,0xf2], commit_upgrade as *const () as usize, false)
+            && tap(ITEM_COMMIT, &[0x48,0x89,0xe9,0x48,0x89,0xf2], commit_item as *const () as usize, false)
     };
     RECORDING.store(recording, Ordering::Release);
     let swaps = recording && location && unsafe { install_swaps() };
@@ -359,19 +344,13 @@ pub(super) fn install() {
 
 // The engine asks for upgrades first. Only consider an exchange when it
 // declined that request, before it considers opening another slot.
-const NO_UPGRADE: (usize,&[u8])=(0x1c3dee6,&[
-    0x48,0x8b,0x4e,0xf0,0x48,0x8b,0x46,0xf8,0x48,0x8b,0x80,0x80,0,0,0
-]);
-const PAY_UPGRADE: (usize,&[u8])=(0x1c3da48,&[
-    0x48,0x8b,0x85,0x78,0x60,0,0,0x48,0x8b,0xb0,0xa8,0x09,0,0
-]);
+const NO_UPGRADE: (usize,&[u8])=(0x18d4f36,&[0x48,0x8b,0x4e,0x08,0x48,0x8b,0x46,0x10,0x48,0x8b,0x80,0x80,0x00,0x00,0x00]);
+const PAY_UPGRADE: (usize,&[u8])=(0x18d4a98,&[0x48,0x8b,0x85,0x88,0x3a,0x00,0x00,0x48,0x8b,0xb0,0xa8,0x09,0x00,0x00]);
 // The ordinary upgrade checks the catalog step price. An exchange has
 // already checked the wallet against the full route minus its refund.
 // Enter at the shared payment path. Keep the native upgrade check for all
 // ordinary transactions and decline swaps if this continuation changes.
-const PAY_EXCHANGE: (usize,&[u8])=(0x1c3da7b,&[
-    0xc6,0x85,0xb7,0x60,0,0,0,0xc6,0x85,0xb6,0x60,0,0,1
-]);
+const PAY_EXCHANGE: (usize,&[u8])=(0x18d4acd,&[0xc6,0x85,0xb7,0x3a,0x00,0x00,0x00,0xc6,0x85,0xb6,0x3a,0x00,0x00,0x00]);
 static SWAP_READY:AtomicBool=AtomicBool::new(false);
 pub(crate) fn swaps_available()->bool {SWAP_READY.load(Ordering::Acquire)}
 
@@ -403,7 +382,7 @@ unsafe fn trade(frame:usize)->Option<usize> {
     let _scope = crate::jungle_mode::scope(seed);
     let pins=crate::swaps::pins_for(accepts_pins(seed,athlete),champ,super::athlete_lane(athlete)?);
     if crate::swaps::protected(&proposal.items,&pins)&(1<<slot)!=0 {return None}
-    let catalog=safe_read_u64(frame+0x5fc0)? as usize;
+    let catalog=safe_read_u64(frame+0x39d8)? as usize;
     let data=safe_read_u64(catalog+8)? as usize;
     let count=safe_read_u64(catalog+16)?;
     if !(1..=4096).contains(&count) {return None}
@@ -415,7 +394,7 @@ unsafe fn trade(frame:usize)->Option<usize> {
     let entry=data+16*target as usize;
     crate::purchase_timeline::trace(||format!("exchange accepted seed={seed} tick={tick} slot={slot} target={} before={} net={}",proposal.target,rd_u64(athlete+O_ATHLETE_GOLD),proposal.charge()));
     OFFER.with(|pending| *pending.borrow_mut()=Some((frame,athlete,entry,proposal)));
-    super::wr_u64(frame+0x6090,slot as u64);
+    super::wr_u64(frame+0x3a98,slot as u64);
     Some(entry)
 }
 
@@ -433,8 +412,8 @@ unsafe fn install_swaps()->bool {
     stub.extend_from_slice(&[0;4]);
     call_with_saved_registers(&mut stub,&[0x48,0x89,0xe9],exchange as *const () as usize,true);
     stub.extend_from_slice(&[0x48,0x85,0xc0,0x74,28]); // no offer -> normal shop
-    // RBX points to the selected item, R13 is the slot's byte offset.
-    stub.extend_from_slice(&[0x48,0x89,0xc3,0x4c,0x8b,0xad,0x90,0x60,0,0,0x49,0xc1,0xe5,4]);
+    // R12 points to the selected item, RDI is the slot's byte offset.
+    stub.extend_from_slice(&[0x49,0x89,0xc4,0x48,0x8b,0xbd,0x98,0x3a,0,0,0x48,0xc1,0xe7,4]);
     jump(&mut stub,base+PAY_EXCHANGE.0);
     let delta=(stub.len()-skip-4) as i32;
     stub[skip..skip+4].copy_from_slice(&delta.to_le_bytes());

@@ -395,7 +395,7 @@ impl StableServerExtension for NativeTapExtension {
         patches::server_started(ctx);
 
 
-        hook::build_status("training-route", "The legacy Training route override is unavailable on game 0.8.0.".to_owned());
+        hook::build_status("training-route", "The legacy Training route override is unavailable on game 0.8.1.".to_owned());
     }
 }
 

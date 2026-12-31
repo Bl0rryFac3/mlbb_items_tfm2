@@ -2187,7 +2187,7 @@ fn sync_window(ctx: &mut StableClient<'_>, dialog: Option<&str>, frame: u32) {
         let (scorer_has_mlbb_items, scorer_item_count) = crate::build_config::catalog_observation();
         let report = serde_json::json!({
             "mlbb_items": env!("CARGO_PKG_VERSION"),
-            "target_game": "0.8.0",
+            "target_game": "0.8.1",
             "save_schema": crate::patches::state::FORMAT,
             "scorer_has_mlbb_items": scorer_has_mlbb_items,
             "scorer_item_count": scorer_item_count,

@@ -11,8 +11,26 @@ struct Guard {
     initialized: bool,
     recharge_at: Option<usize>,
     burst_until: usize,
+    // Accepted Crown only. This holds the actual persistent Guard, never
+    // the sum of other temporary shields on the champion.
+    frozen: Option<(usize, usize, usize)>,
 }
 impl Guard {
+    fn frozen_debit(&mut self, now: usize, amount: usize, held: bool) -> Option<usize> {
+        let (start, end, floor) = self.frozen?;
+        // On the activation tick the host accepts banish before changing
+        // targetability. The two item callbacks may run in either order.
+        if now == start && !held {
+            return None;
+        }
+        if !held || now >= end {
+            self.frozen = None;
+            return None;
+        }
+        self.frozen = Some((start, end, floor.max(amount)));
+        (amount < floor).then_some(floor)
+    }
+
     fn observe(&mut self, now: usize, amount: usize, recharge: usize, burst: usize) -> bool {
         if self.initialized && amount < self.amount {
             self.recharge_at = Some(now + recharge);
@@ -24,6 +42,9 @@ impl Guard {
         !self.initialized || self.recharge_at.is_some_and(|at| now >= at)
     }
     fn granted(&mut self, amount: usize) {
+        if let Some((_, _, floor)) = self.frozen.as_mut() {
+            *floor = amount;
+        }
         self.initialized = true;
         self.amount = amount;
         self.recharge_at = None;
@@ -60,9 +81,21 @@ pub(super) fn cleanup(ctx: &mut StableSim<'_>) {
         });
     }
 }
+pub(super) fn freeze(ctx: &StableSim<'_>, entity: usize, until: usize) {
+    let game = crate::heal_shield_power::game_of(ctx);
+    let key = (game, ctx.seed(), entity);
+    GUARDS.with(|guards| {
+        if let Some(guard) = guards.borrow_mut().get_mut(&key) {
+            // Snapshot after the triggering hit, including any legitimate
+            // partial break. Do not refill an already broken shield.
+            guard.frozen = blood_shield(game, entity, false).map(|actual| (ctx.tick(), until, actual));
+        }
+    });
+}
+
 pub(super) fn update(ctx: &mut StableSim<'_>, entity: usize, capacity: usize) {
     let game = crate::heal_shield_power::game_of(ctx);
-    let Some(amount) = blood_shield(game, entity, false) else {
+    let Some(mut amount) = blood_shield(game, entity, false) else {
         return;
     };
     let now = ctx.tick();
@@ -70,6 +103,28 @@ pub(super) fn update(ctx: &mut StableSim<'_>, entity: usize, capacity: usize) {
     let recharge_time = ticks(tune("rearm_time", 20.));
     let break_time = ticks(tune("break_time", 1.));
     let scope = (game, ctx.seed(), entity);
+    let debit = GUARDS.with(|guards| {
+        let mut guards = guards.borrow_mut();
+        let guard = guards.get_mut(&scope)?;
+        guard.frozen?;
+        let held = ctx.get_entity(entity).is_some_and(|e| e.is_alive() && !e.is_targetable());
+        guard.frozen_debit(now, amount, held)
+    });
+    if let Some(saved) = debit {
+        // The host drops a depleted layer. Recreate only our own persistent
+        // layer in that case. This is not a new proc or a recharge.
+        match crate::tactics::heal_shield::restore_guard_amount(game, entity, saved) {
+            Some(true) => {}
+            Some(false) => {
+                if !ctx.entity_add_shield(entity, saved, BLOOD_SHIELD_DURATION) {
+                    return;
+                }
+            }
+            None => return,
+        }
+        let Some(restored) = blood_shield(game, entity, false) else { return; };
+        amount = restored;
+    }
     let (recharge, burst) = GUARDS.with(|guards| {
         let mut guards = guards.borrow_mut();
         if guards.len() >= 256 && !guards.contains_key(&scope) {
@@ -119,6 +174,49 @@ pub(super) fn update(ctx: &mut StableSim<'_>, entity: usize, capacity: usize) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn crown_can_run_before_or_after_guard_on_the_activation_tick() {
+        for guard_first in [false, true] {
+            let mut g = Guard::default();
+            g.granted(392);
+            if guard_first {
+                assert_eq!(g.frozen_debit(800, 392, false), None);
+            }
+            g.frozen = Some((800, 920, 392));
+            if !guard_first {
+                assert_eq!(g.frozen_debit(800, 392, false), None);
+            }
+            assert_eq!(g.frozen_debit(810, 65, true), Some(392));
+            assert_eq!(g.frozen_debit(811, 392, true), None);
+            assert_eq!(g.frozen_debit(919, 300, true), Some(392));
+            assert_eq!(g.frozen_debit(920, 300, true), None);
+        }
+    }
+    #[test]
+    fn crown_preserves_only_the_guard_remaining_at_freeze() {
+        let mut g = Guard::default();
+        g.granted(392);
+        g.frozen = Some((800, 920, 290));
+        assert!(!g.observe(800, 290, 1200, 60));
+        assert_eq!(g.frozen_debit(810, 0, true), Some(290));
+        assert_eq!(g.frozen_debit(820, 240, true), Some(290));
+        assert!(!g.observe(820, 290, 1200, 60));
+        assert_eq!((g.recharge_at, g.burst_until), (Some(2000), 0));
+        assert_eq!(g.frozen_debit(920, 0, true), None);
+        assert!(!g.observe(920, 0, 1200, 60));
+        assert_eq!((g.recharge_at, g.burst_until), (Some(2120), 980));
+    }
+    #[test]
+    fn early_return_or_a_broken_guard_cannot_refund_an_old_shield() {
+        let mut g = Guard::default();
+        assert_eq!(g.frozen_debit(810, 0, true), None);
+        g.frozen = Some((800, 920, 0));
+        assert_eq!(g.frozen_debit(810, 0, true), None);
+        g.granted(201);
+        assert_eq!(g.frozen_debit(811, 170, true), Some(201));
+        assert_eq!(g.frozen_debit(812, 0, false), None);
+        assert_eq!(g.frozen_debit(813, 0, true), None);
+    }
     #[test]
     fn guard_waits_for_its_own_damage_and_recharges_after_the_last_hit() {
         let mut g = Guard::default();
